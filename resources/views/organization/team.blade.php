@@ -35,6 +35,9 @@
 
         <div class="divide-y divide-slate-100">
             @foreach($members as $m)
+                @php
+                    $effectiveRole = $m->effective_role;
+                @endphp
                 <div class="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/60 transition-colors">
                     <div class="flex items-center gap-3.5">
                         <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-slate-800 to-slate-950 text-white font-bold text-xs flex items-center justify-center shadow-xs shrink-0">
@@ -43,23 +46,27 @@
                         <div>
                             <div class="flex items-center gap-2 flex-wrap">
                                 <span class="font-bold text-xs text-slate-900">{{ $m->name }}</span>
-                                @if(strtoupper($m->role) === 'OWNER')
+                                @if($effectiveRole === 'OWNER')
                                     <span class="px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-200">
                                         👑 OWNER
                                     </span>
-                                @elseif(strtoupper($m->role) === 'ADMIN')
+                                @elseif($effectiveRole === 'ADMIN')
                                     <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
                                         🛡️ ADMIN
                                     </span>
-                                @elseif(strtoupper($m->role) === 'SALES')
+                                @elseif($effectiveRole === 'MANAGING_DIRECTOR')
+                                    <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-100 text-sky-800 border border-sky-200">
+                                        🏛️ MANAGING_DIRECTOR
+                                    </span>
+                                @elseif($effectiveRole === 'SALES')
                                     <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
                                         💼 SALES
                                     </span>
-                                @elseif(strtoupper($m->role) === 'DISPATCH')
+                                @elseif($effectiveRole === 'DISPATCH')
                                     <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-blue-100 text-blue-800 border border-blue-200">
                                         🚚 DISPATCH
                                     </span>
-                                @elseif(strtoupper($m->role) === 'ACCOUNTS')
+                                @elseif($effectiveRole === 'ACCOUNTS')
                                     <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-100 text-purple-800 border border-purple-200">
                                         💳 ACCOUNTS
                                     </span>
@@ -74,8 +81,8 @@
                     </div>
 
                     <div class="shrink-0 self-end sm:self-auto">
-                        @if($m->id !== auth()->id() && strtoupper($m->role) !== 'OWNER')
-                            <form action="{{ route('organization.team.remove', $m->id) }}" method="POST" onsubmit="return confirm('Remove {{ $m->name }} from {{ $tenant?->name }}?');">
+                        @if($m->id !== auth()->id() && $effectiveRole !== 'OWNER')
+                            <form action="{{ route('organization.team.remove', $m->id) }}" method="POST" onsubmit="return confirm(@js('Remove ' . $m->name . ' from ' . ($tenant?->name ?? '') . '?'));">
                                 @csrf
                                 <button type="submit" class="px-3 py-1.5 text-xs font-bold text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer">
                                     Remove

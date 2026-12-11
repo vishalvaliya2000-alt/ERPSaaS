@@ -9,10 +9,48 @@
     previewDoc: null,
     previewType: '',
     shareModalOpen: false,
+    shareTitle: @js('Product Documentation - ' . $product->product_code),
+    shareEmail: '',
+    shareExpiresIn: '7d',
+    sharePassword: '',
+    shareLoading: false,
+    shareError: '',
+    shareGeneratedUrl: '',
     openPreview(url, name, mime) {
         this.previewDoc = { url, name, mime };
         this.previewType = (mime && mime.includes('pdf')) ? 'pdf' : ((mime && mime.includes('image')) ? 'image' : 'frame');
         this.previewModalOpen = true;
+    },
+    async submitShareLink() {
+        this.shareLoading = true;
+        this.shareError = '';
+        this.shareGeneratedUrl = '';
+        try {
+            const res = await fetch('{{ route('products.documents.share.create', $product->id) }}', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content || ''
+                },
+                body: JSON.stringify({
+                    title: this.shareTitle,
+                    recipient_email: this.shareEmail || null,
+                    expires_in: this.shareExpiresIn,
+                    password: this.sharePassword || null
+                })
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                this.shareError = data.message || 'Failed to generate share link.';
+            } else {
+                this.shareGeneratedUrl = data.share_url || '';
+            }
+        } catch (err) {
+            this.shareError = 'Network error generating share link.';
+        } finally {
+            this.shareLoading = false;
+        }
     }
 }">
     <!-- Breadcrumb & Navigation -->
@@ -47,7 +85,7 @@
         <div class="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div class="flex items-start gap-4">
                 @php
-                    $primaryPhoto = $product->primaryPhoto();
+                    $primaryPhoto = $product->primaryPhoto;
                 @endphp
                 <div class="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-neutral-100 border border-neutral-200 overflow-hidden flex items-center justify-center shrink-0">
                     @if($primaryPhoto)
@@ -101,8 +139,9 @@
             <span class="px-2.5 py-1 rounded-full font-bold text-[11px] {{ $summary['has_coa'] ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-neutral-100 text-neutral-400' }}">
                 📜 COA {{ $summary['has_coa'] ? '✓' : '—' }}
             </span>
-            <span class="px-2.5 py-1 rounded-full font-bold text-[11px] {{ $summary['has_specification'] ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-neutral-100 text-neutral-400' }}">
-                📋 Spec Sheet {{ $summary['has_specification'] ? '✓' : '—' }}
+            @php $hasSpec = $summary['has_specification'] ?? $summary['has_spec'] ?? false; @endphp
+            <span class="px-2.5 py-1 rounded-full font-bold text-[11px] {{ $hasSpec ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-neutral-100 text-neutral-400' }}">
+                📋 Spec Sheet {{ $hasSpec ? '✓' : '—' }}
             </span>
             <span class="px-2.5 py-1 rounded-full font-bold text-[11px] {{ $summary['has_msds'] ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-neutral-100 text-neutral-400' }}">
                 🛡️ MSDS {{ $summary['has_msds'] ? '✓' : '—' }}
@@ -141,7 +180,7 @@
             @endphp
             <div class="bg-neutral-50 rounded-2xl border border-neutral-200 overflow-hidden group flex flex-col">
                 <div class="aspect-square w-full bg-neutral-100 relative cursor-pointer"
-                    @click="openPreview('{{ $pUrl }}', '{{ addslashes($photo->file_name) }}', '{{ $photo->mime_type }}')">
+                    @click="openPreview(@js($pUrl), @js($photo->file_name), @js($photo->mime_type))">
                     <img src="{{ $pUrl }}" alt="{{ $photo->file_name }}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
                     @if($photo->is_primary)
                     <span class="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-[#091315] text-[#D7FF53] text-[9px] font-black uppercase font-mono shadow-xs border border-[#D7FF53]/30">
@@ -249,7 +288,7 @@
                         </td>
                         <td class="p-3 text-right whitespace-nowrap space-x-1.5">
                             <button type="button"
-                                @click="openPreview('{{ $pUrl }}', '{{ addslashes($doc->file_name) }}', '{{ $doc->mime_type }}')"
+                                @click="openPreview(@js($pUrl), @js($doc->file_name), @js($doc->mime_type))"
                                 class="px-2.5 py-1 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-bold text-xs inline-flex items-center gap-1 cursor-pointer">
                                 👁️ Preview
                             </button>
@@ -335,6 +374,67 @@
                         <iframe :src="previewDoc.url" class="w-full h-full rounded-xl border border-neutral-200 bg-white"></iframe>
                     </template>
                 </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- Share Documents Modal -->
+    <template x-teleport="body">
+        <div x-show="shareModalOpen" x-cloak
+            class="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
+            <div @click.outside="shareModalOpen = false"
+                class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-neutral-200/80 w-full max-w-md overflow-hidden flex flex-col">
+                <div class="p-4 sm:p-5 bg-[#091315] text-white flex items-center justify-between shrink-0">
+                    <div>
+                        <h3 class="font-extrabold text-sm text-white font-display">Share Technical Documents</h3>
+                        <p class="text-[11px] text-[#D7FF53] font-mono">{{ $product->product_code }}</p>
+                    </div>
+                    <button type="button" @click="shareModalOpen = false" class="text-neutral-400 hover:text-white cursor-pointer p-1">✕</button>
+                </div>
+                <form @submit.prevent="submitShareLink()" class="p-4 sm:p-5 space-y-3 text-xs">
+                    <div>
+                        <label class="block font-bold text-neutral-700 mb-1">Portal Title</label>
+                        <input type="text" x-model="shareTitle" class="w-full px-3 py-2 border border-neutral-200 rounded-xl">
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-bold text-neutral-700 mb-1">Expires In</label>
+                            <select x-model="shareExpiresIn" class="w-full px-3 py-2 border border-neutral-200 bg-white rounded-xl">
+                                <option value="24h">24 Hours</option>
+                                <option value="7d">7 Days</option>
+                                <option value="30d">30 Days</option>
+                                <option value="90d">90 Days</option>
+                                <option value="never">Never</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block font-bold text-neutral-700 mb-1">Access PIN (Optional)</label>
+                            <input type="text" x-model="sharePassword" minlength="4" placeholder="Min 4 chars" class="w-full px-3 py-2 border border-neutral-200 rounded-xl">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block font-bold text-neutral-700 mb-1">Recipient Email (Optional)</label>
+                        <input type="email" x-model="shareEmail" placeholder="buyer@example.com" class="w-full px-3 py-2 border border-neutral-200 rounded-xl">
+                    </div>
+
+                    <template x-if="shareError">
+                        <div class="p-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 font-semibold" x-text="shareError"></div>
+                    </template>
+
+                    <template x-if="shareGeneratedUrl">
+                        <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5">
+                            <span class="font-bold text-emerald-800 block">Share Link Ready:</span>
+                            <input type="text" readonly :value="shareGeneratedUrl" class="w-full px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 font-mono text-[11px]" @click="$el.select()">
+                        </div>
+                    </template>
+
+                    <div class="pt-3 border-t border-neutral-100 flex justify-end gap-2">
+                        <button type="button" @click="shareModalOpen = false" class="px-4 py-2 font-bold text-neutral-600 hover:bg-neutral-100 rounded-full cursor-pointer">Close</button>
+                        <button type="submit" :disabled="shareLoading" class="px-5 py-2 font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] rounded-full border border-[#c8f043] cursor-pointer disabled:opacity-50">
+                            <span x-text="shareLoading ? 'Generating...' : 'Generate Share Link'"></span>
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
     </template>

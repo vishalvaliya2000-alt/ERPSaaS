@@ -3,16 +3,22 @@
 namespace App\Http\Controllers;
 
 use App\Models\ActivityLog;
+use App\Models\BusinessDocument;
 use App\Models\Customer;
 use App\Models\FollowupTask;
+use App\Models\InvoiceItem;
+use App\Models\PaymentReceipt;
 use App\Models\Product;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderItem;
+use App\Services\DashboardAnalyticsService;
 use App\Services\DocumentTransactionService;
+use App\Services\TenantSequenceService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 class OrderController extends Controller
 {
@@ -25,6 +31,8 @@ class OrderController extends Controller
 
     public function index()
     {
+        $this->requireTenantContext();
+
         $orders = SalesOrder::with(['customer', 'items.product', 'shipments.items', 'invoices', 'paymentReceipts', 'revisions', 'poDocument.activeVersion'])
             ->orderByDesc('order_date')
             ->get();
@@ -62,8 +70,10 @@ class OrderController extends Controller
 
     public function store(Request $request)
     {
+        $tenantId = $this->authorizePermissionAction('manage-orders', 'Unauthorized: You do not have permission to create sales orders.');
+
         $validated = $request->validate([
-            'customer_id' => 'required|exists:customers,id',
+            'customer_id' => ['required', $this->tenantExists('customers', 'id', $tenantId)],
             'po_number' => 'required|string|max:100',
             'order_date' => 'required|date',
             'payment_terms' => 'nullable|string|max:100',
@@ -71,7 +81,7 @@ class OrderController extends Controller
             'notes' => 'nullable|string',
             'po_document' => 'nullable|file|mimes:pdf,jpg,jpeg,png,webp|max:25600',
             'items' => 'required|array|min:1',
-            'items.*.product_id' => 'required|exists:products,id',
+            'items.*.product_id' => ['required', $this->tenantExists('products', 'id', $tenantId)],
             'items.*.order_qty' => 'required|numeric|min:0.01',
             'items.*.rate' => 'required|numeric|min:0.01',
         ]);
@@ -83,9 +93,17 @@ class OrderController extends Controller
                 $totalOrderVal += ((float) $it['order_qty'] * (float) $it['rate']);
             }
 
+            // Lock customer before checking duplicate PO / generating sequence
+            $cust = Customer::where('tenant_id', $tenantId)
+                ->lockForUpdate()
+                ->findOrFail($validated['customer_id']);
+
             $orderNo = $validated['po_number'];
             if (empty($request->confirm_duplicate)) {
-                if (SalesOrder::where('po_number', $validated['po_number'])->orWhere('order_number', $validated['po_number'])->exists()) {
+                if (SalesOrder::where('tenant_id', $tenantId)->where(function ($q) use ($validated) {
+                    $q->where('po_number', $validated['po_number'])
+                        ->orWhere('order_number', $validated['po_number']);
+                })->exists()) {
                     DB::rollBack();
 
                     return back()
@@ -95,9 +113,15 @@ class OrderController extends Controller
                 }
             }
 
-            // If user confirmed, ensure unique order_number
-            if (SalesOrder::where('order_number', $orderNo)->exists()) {
-                $orderNo = $validated['po_number'].'-'.rand(10, 99);
+            // If user confirmed duplicate PO number, allocate deterministic sequential suffix inside lock
+            if (SalesOrder::where('tenant_id', $tenantId)->where('order_number', $orderNo)->exists()) {
+                $orderNo = TenantSequenceService::nextNumber(
+                    $tenantId,
+                    'sales_orders',
+                    'order_number',
+                    $validated['po_number'],
+                    2
+                );
             }
 
             $advanceRequired = (float) ($validated['advance_required'] ?? 0);
@@ -146,7 +170,6 @@ class OrderController extends Controller
                 );
             }
 
-            $cust = Customer::find($validated['customer_id']);
             $cust->update(['last_order_date' => $order->order_date]);
 
             // Auto-schedule production follow-up
@@ -169,6 +192,7 @@ class OrderController extends Controller
             ]);
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             return redirect()->route('orders.index')->with('success', "✓ Sales Order {$order->order_number} created successfully with ".count($validated['items']).' item(s)!');
         } catch (\Throwable $e) {
@@ -184,7 +208,10 @@ class OrderController extends Controller
 
     public function update(Request $request, $id)
     {
+        $tenantId = $this->authorizePermissionAction('manage-orders', 'Unauthorized: You do not have permission to update sales orders.');
+
         $order = SalesOrder::with(['items.product', 'shipments', 'invoices'])->findOrFail($id);
+        $this->assertSameTenant($order, $tenantId);
 
         // RULE: Cannot edit if fully delivered
         if ($order->isFullyDelivered() || $order->status === 'COMPLETED') {
@@ -199,14 +226,19 @@ class OrderController extends Controller
             'revision_reason' => 'nullable|string|max:500',
             'notes' => 'nullable|string',
             'items' => 'required|array|min:1',
-            'items.*.id' => 'nullable|integer',
-            'items.*.product_id' => 'required|exists:products,id',
+            'items.*.id' => ['nullable', 'integer', $this->tenantExists('sales_order_items', 'id', $tenantId)->where('sales_order_id', $order->id)],
+            'items.*.product_id' => ['required', $this->tenantExists('products', 'id', $tenantId)],
             'items.*.order_qty' => 'required|numeric|min:0.01',
             'items.*.rate' => 'required|numeric|min:0.01',
         ]);
 
         DB::beginTransaction();
         try {
+            $order = SalesOrder::with(['items.product', 'shipments', 'invoices'])
+                ->where('tenant_id', $tenantId)
+                ->lockForUpdate()
+                ->findOrFail($id);
+
             // Automatically capture immutable revision snapshot before applying modifications
             $revisionReason = trim($request->input('revision_reason') ?? '');
             if (empty($revisionReason)) {
@@ -219,13 +251,21 @@ class OrderController extends Controller
 
             $order->createRevisionSnapshot($revisionReason, $userName, $userId);
 
-            $totalOrderVal = 0;
+            $totalOrderVal = 0.0;
             foreach ($validated['items'] as $it) {
-                $totalOrderVal += ((float) $it['order_qty'] * (float) $it['rate']);
+                $totalOrderVal += round((float) $it['order_qty'] * (float) $it['rate'], 2);
+            }
+            $totalOrderVal = round($totalOrderVal, 2);
+
+            $invoicedAmt = round($order->totalInvoicedAmount(), 2);
+            if ($invoicedAmt > 0 && $totalOrderVal < $invoicedAmt) {
+                DB::rollBack();
+
+                return back()->with('error', '🚫 Disallowed: Revised PO value ('.formatINR($totalOrderVal).') cannot be lower than already invoiced amount ('.formatINR($invoicedAmt).').');
             }
 
-            $newAdvReq = isset($validated['advance_required']) ? (float) $validated['advance_required'] : (float) $order->advance_required;
-            $newBal = max(0, $totalOrderVal - (float) $order->advance_received);
+            $newAdvReq = round(isset($validated['advance_required']) ? (float) $validated['advance_required'] : (float) $order->advance_required, 2);
+            $newBal = max(0.0, round($totalOrderVal - (float) $order->advance_received, 2));
             $newStatus = $order->status;
             if ($newStatus === 'ADVANCE_PENDING' && ($newAdvReq <= 0 || (float) $order->advance_received >= $newAdvReq)) {
                 $newStatus = 'CONFIRMED';
@@ -308,10 +348,16 @@ class OrderController extends Controller
                 }
             }
 
-            // Re-evaluate overall order status
+            // Re-evaluate overall order status (preserve ADVANCE_PENDING until required advance is received)
             $totalShipped = $order->items()->sum('shipped_qty');
             $totalBalance = $order->items()->sum('balance_qty');
-            $newOrderStatus = $totalShipped <= 0 ? 'CONFIRMED' : ($totalBalance <= 0 ? 'COMPLETED' : 'PARTIALLY_DISPATCHED');
+            if ($totalShipped <= 0) {
+                $newOrderStatus = ($newAdvReq > 0 && (float) $order->advance_received < $newAdvReq)
+                    ? 'ADVANCE_PENDING'
+                    : 'CONFIRMED';
+            } else {
+                $newOrderStatus = $totalBalance <= 0 ? 'COMPLETED' : 'PARTIALLY_DISPATCHED';
+            }
             $order->update(['status' => $newOrderStatus]);
 
             ActivityLog::create([
@@ -322,6 +368,7 @@ class OrderController extends Controller
             ]);
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             return redirect()->route('orders.index')->with('success', "✓ Purchase Order {$order->order_number} revised to Rev {$order->revision_number} successfully! (Previous version safely archived to history)");
         } catch (\Throwable $e) {
@@ -337,7 +384,9 @@ class OrderController extends Controller
 
     public function revisions($id)
     {
+        $tenantId = $this->requireTenantContext();
         $order = SalesOrder::with(['customer', 'items.product', 'revisions'])->findOrFail($id);
+        $this->assertSameTenant($order, $tenantId);
 
         return response()->json([
             'order_id' => $order->id,
@@ -378,30 +427,52 @@ class OrderController extends Controller
 
     public function destroy($id)
     {
-        $order = SalesOrder::with(['items', 'shipments', 'invoices'])->findOrFail($id);
-
-        // RULE 1: Cannot delete if fully delivered
-        if ($order->isFullyDelivered() || $order->status === 'COMPLETED') {
-            return back()->with('error', "🚫 Disallowed: Purchase Order {$order->order_number} has already been FULLY DELIVERED. It cannot be deleted.");
-        }
-
-        // RULE 2: Cannot delete if active shipments exist
-        if ($order->shipments()->count() > 0) {
-            return back()->with('error', "🚫 Disallowed: Cannot delete PO {$order->order_number} because {$order->shipments()->count()} shipment(s) have already been dispatched against it.");
-        }
-
-        // RULE 3: Cannot delete if invoices exist
-        if ($order->invoices()->count() > 0) {
-            return back()->with('error', "🚫 Disallowed: Cannot delete PO {$order->order_number} because tax invoice(s) have already been issued against it.");
-        }
-
-        // RULE 4: Cannot delete if advance payment has been recorded
-        if ((float) $order->advance_received > 0 || $order->advanceReceipts()->count() > 0) {
-            return back()->with('error', "🚫 Disallowed: Cannot delete PO {$order->order_number} because an advance payment of ".formatINR($order->advance_received).' has already been recorded against it.');
-        }
+        $tenantId = $this->authorizeAdminAction('Unauthorized: Only organization administrators can delete sales orders.');
+        $order = SalesOrder::findOrFail($id);
+        $this->assertSameTenant($order, $tenantId);
 
         DB::beginTransaction();
         try {
+            $order = SalesOrder::with(['items', 'shipments', 'invoices'])
+                ->where('tenant_id', $tenantId)
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            // RULE 1: Cannot delete if fully delivered
+            if ($order->isFullyDelivered() || $order->status === 'COMPLETED') {
+                DB::rollBack();
+
+                return back()->with('error', "🚫 Disallowed: Purchase Order {$order->order_number} has already been FULLY DELIVERED. It cannot be deleted.");
+            }
+
+            // RULE 2: Cannot delete if active shipments exist
+            if ($order->shipments()->count() > 0) {
+                DB::rollBack();
+
+                return back()->with('error', "🚫 Disallowed: Cannot delete PO {$order->order_number} because {$order->shipments()->count()} shipment(s) have already been dispatched against it.");
+            }
+
+            // RULE 3: Cannot delete if invoices or invoice line items exist
+            if ($order->invoices()->count() > 0 || InvoiceItem::where('tenant_id', $tenantId)->where('sales_order_id', $order->id)->exists()) {
+                DB::rollBack();
+
+                return back()->with('error', "🚫 Disallowed: Cannot delete PO {$order->order_number} because tax invoice(s) have already been issued against it.");
+            }
+
+            // RULE 4: Cannot delete if advance payment has been recorded
+            if ((float) $order->advance_received > 0 || $order->advanceReceipts()->count() > 0 || PaymentReceipt::where('tenant_id', $tenantId)->where('sales_order_id', $order->id)->exists()) {
+                DB::rollBack();
+
+                return back()->with('error', "🚫 Disallowed: Cannot delete PO {$order->order_number} because an advance payment of ".formatINR($order->advance_received).' has already been recorded against it.');
+            }
+
+            // RULE 5: Cannot delete if immutable revision audit snapshots or documents exist
+            if ($order->revisions()->exists() || BusinessDocument::where('tenant_id', $tenantId)->where('sales_order_id', $order->id)->exists()) {
+                DB::rollBack();
+
+                return back()->with('error', "🚫 Disallowed: Cannot delete PO {$order->order_number} because revision audit history or linked documents exist.");
+            }
+
             $orderNo = $order->order_number;
             $custId = $order->customer_id;
 
@@ -417,6 +488,7 @@ class OrderController extends Controller
             ]);
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             return redirect()->route('orders.index')->with('success', "✓ Purchase Order {$orderNo} has been deleted.");
         } catch (\Throwable $e) {
@@ -434,7 +506,9 @@ class OrderController extends Controller
      */
     public function recordAdvance(Request $request, $id)
     {
+        $tenantId = $this->authorizePermissionAction('manage-invoices', 'Unauthorized: Only accounts or administrators can record advance payments.');
         $order = SalesOrder::with(['customer', 'invoices'])->findOrFail($id);
+        $this->assertSameTenant($order, $tenantId);
 
         if (! $request->has('amount_received') && $request->has('amount')) {
             $request->merge(['amount_received' => $request->input('amount')]);
@@ -449,15 +523,21 @@ class OrderController extends Controller
         ]);
 
         $amt = (float) $validated['amount_received'];
-        $remainingContractBalance = max(0, (float) $order->total_amount - (float) $order->advance_received);
-
-        if ($amt > ($remainingContractBalance + 0.01)) {
-            return back()->with('error', '🚫 Disallowed: Advance amount ('.formatINR($amt).') exceeds remaining contract balance ('.formatINR($remainingContractBalance).") on PO {$order->order_number}.");
-        }
 
         DB::beginTransaction();
         try {
-            $receipt = $order->recordAdvance(
+            $lockedOrder = SalesOrder::where('tenant_id', $tenantId)
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            $remainingContractBalance = max(0, (float) $lockedOrder->total_amount - (float) $lockedOrder->advance_received);
+            if ($amt > ($remainingContractBalance + 0.01)) {
+                DB::rollBack();
+
+                return back()->with('error', '🚫 Disallowed: Advance amount ('.formatINR($amt).') exceeds remaining contract balance ('.formatINR($remainingContractBalance).") on PO {$lockedOrder->order_number}.");
+            }
+
+            $receipt = $lockedOrder->recordAdvance(
                 $amt,
                 $validated['payment_mode'],
                 $validated['reference_number'] ?? null,
@@ -465,15 +545,23 @@ class OrderController extends Controller
                 $validated['receipt_date']
             );
 
-            // Synchronize customer outstanding balance accounting for unadjusted advance
-            $cust = $order->customer;
+            // Synchronize customer outstanding balance under lock
+            $cust = Customer::where('tenant_id', $tenantId)
+                ->where('id', $lockedOrder->customer_id)
+                ->lockForUpdate()
+                ->first();
             if ($cust) {
                 $cust->recalculateOutstandingAmount();
             }
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
-            return back()->with('success', '✓ Advance payment of '.formatINR($amt)." recorded against PO {$order->order_number} via {$receipt->payment_mode} (Ref: {$receipt->receipt_number})!");
+            return back()->with('success', '✓ Advance payment of '.formatINR($amt)." recorded against PO {$lockedOrder->order_number} via {$receipt->payment_mode} (Ref: {$receipt->receipt_number})!");
+        } catch (ValidationException $e) {
+            DB::rollBack();
+
+            return back()->withInput()->with('error', '🚫 Disallowed: '.implode(' ', $e->validator->errors()->all()));
         } catch (\Throwable $e) {
             DB::rollBack();
             Log::error("Failed to record advance on sales order #{$id}: ".$e->getMessage(), [

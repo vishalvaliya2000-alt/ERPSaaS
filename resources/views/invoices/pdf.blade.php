@@ -239,6 +239,13 @@
                 </tr>
             @endif
 
+            @if((float)($invoice->other_charges ?? 0) > 0)
+                <tr class="total-row">
+                    <td colspan="5" class="text-right font-bold">Other / Insurance Charges:</td>
+                    <td class="text-right font-bold">₹{{ number_format((float)$invoice->other_charges, 2) }}</td>
+                </tr>
+            @endif
+
             <tr class="total-row">
                 <td colspan="5" class="text-right font-bold">Taxable Amount:</td>
                 <td class="text-right font-bold">₹{{ number_format((float)$invoice->subtotal, 2) }}</td>
@@ -248,7 +255,7 @@
             @php
                 $custState = strtolower($invoice->customer?->state ?? '');
                 $isInterstate = !empty($custState) && !str_contains($custState, 'gujarat');
-                $gstRate = (float)$invoice->subtotal > 0 ? round(((float)$invoice->gst_amount / (float)$invoice->subtotal) * 100, 1) : 5.0;
+                $gstRate = (float)($invoice->gst_rate ?? 0) > 0 ? (float)$invoice->gst_rate : ((float)$invoice->subtotal > 0 ? round(((float)$invoice->gst_amount / (float)$invoice->subtotal) * 100, 1) : 5.0);
             @endphp
 
             @if($isInterstate)

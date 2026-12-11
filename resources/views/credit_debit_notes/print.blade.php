@@ -130,10 +130,10 @@
             </tbody>
             <tfoot>
                 <tr class="border-t-2 border-neutral-900 bg-neutral-50 font-bold">
-                    <td colspan="5" class="p-2 text-right border-r border-neutral-300">Subtotal:</td>
+                    <td colspan="5" class="p-2 text-right border-r border-neutral-300">Subtotal &amp; Total:</td>
                     <td class="p-2 text-right font-mono border-r border-neutral-300">₹{{ number_format($note->subtotal, 2) }}</td>
-                    <td class="p-2 border-r border-neutral-300"></td>
-                    <td class="p-2 text-right font-mono">₹{{ number_format($note->subtotal, 2) }}</td>
+                    <td class="p-2 border-r border-neutral-300 text-right font-mono">₹{{ number_format($note->tax_amount, 2) }}</td>
+                    <td class="p-2 text-right font-mono">₹{{ number_format($note->total_amount, 2) }}</td>
                 </tr>
             </tfoot>
         </table>

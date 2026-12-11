@@ -23,7 +23,9 @@ class Invoice extends Model
         'due_date',
         'material_subtotal',
         'freight_amount',
+        'other_charges',
         'subtotal',
+        'gst_rate',
         'gst_amount',
         'total_amount',
         'amount_received',
@@ -37,7 +39,9 @@ class Invoice extends Model
         'due_date' => 'datetime',
         'material_subtotal' => 'decimal:2',
         'freight_amount' => 'decimal:2',
+        'other_charges' => 'decimal:2',
         'subtotal' => 'decimal:2',
+        'gst_rate' => 'decimal:2',
         'gst_amount' => 'decimal:2',
         'total_amount' => 'decimal:2',
         'amount_received' => 'decimal:2',
@@ -81,6 +85,10 @@ class Invoice extends Model
         }
 
         if ($this->sales_order_id) {
+            if ($this->relationLoaded('salesOrder') && $this->salesOrder && $this->salesOrder->relationLoaded('shipments')) {
+                return $this->salesOrder->shipments->sortByDesc('shipment_date')->first();
+            }
+
             return CommercialShipment::whereHas('items.salesOrderItem', function ($q) {
                 $q->where('sales_order_id', $this->sales_order_id);
             })->latest('shipment_date')->first();

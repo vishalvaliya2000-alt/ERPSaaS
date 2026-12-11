@@ -10,9 +10,17 @@
             ← Back to Quotations
         </a>
         <div class="flex items-center gap-2 flex-wrap">
-            @if($quotation->status !== 'ACCEPTED')
-            <form action="{{ route('quotations.convert', $quotation->id) }}" method="POST" class="inline">
+            @if(! in_array(strtoupper((string) $quotation->status), ['ACCEPTED', 'CONVERTED'], true))
+            <form action="{{ route('quotations.convert', $quotation->id) }}" method="POST" class="inline-flex items-center gap-2">
                 @csrf
+                @if(! $quotation->customer_id)
+                    <select name="customer_id" required class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-slate-300 bg-white text-slate-800">
+                        <option value="">Select Customer...</option>
+                        @foreach($customers as $c)
+                            <option value="{{ $c->id }}">{{ $c->company_name }}</option>
+                        @endforeach
+                    </select>
+                @endif
                 <button type="submit" onclick="return confirm('Convert this Quotation to a live Sales Order?')" class="px-3.5 py-1.5 rounded-xl text-xs font-bold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] border border-[#c8f043] shadow-xs cursor-pointer">
                     ⚡ Convert to Order
                 </button>
@@ -104,7 +112,7 @@
                     <span class="font-bold text-slate-900">{{ formatINR($quotation->subtotal) }}</span>
                 </div>
                 <div class="flex justify-between text-slate-600">
-                    <span>GST (5% Agricultural Dehydrated Food):</span>
+                    <span>GST ({{ rtrim(rtrim(number_format((float) ($quotation->tax_rate ?? 5), 2), '0'), '.') }}%):</span>
                     <span class="font-bold text-slate-900">{{ formatINR($quotation->tax_amount) }}</span>
                 </div>
                 <div class="flex justify-between text-base font-black text-slate-900 border-t border-slate-200 pt-2">

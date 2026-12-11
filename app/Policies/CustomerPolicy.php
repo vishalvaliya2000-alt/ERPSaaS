@@ -40,8 +40,7 @@ class CustomerPolicy
         }
 
         return $user->isAdmin()
-            || $user->can('manage-customers')
-            || in_array(strtoupper($user->role ?? ''), ['SALES', 'ACCOUNTS'], true);
+            || $user->hasEffectivePermission('manage-customers');
     }
 
     /**
@@ -59,8 +58,7 @@ class CustomerPolicy
         }
 
         return $user->isAdmin()
-            || $user->can('manage-customers')
-            || in_array(strtoupper($user->role ?? ''), ['SALES', 'ACCOUNTS'], true);
+            || $user->hasEffectivePermission('manage-customers');
     }
 
     /**

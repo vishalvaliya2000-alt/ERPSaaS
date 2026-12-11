@@ -150,16 +150,30 @@ class CustomerController extends Controller
 
         $tradeName = ! empty($validated['trade_name']) ? trim($validated['trade_name']) : null;
 
+        $tenantId = TenantManager::getTenantId();
+
+        if ($request->filled('customer_code')) {
+            $request->merge(['customer_code' => trim((string) $request->input('customer_code'))]);
+            $request->validate([
+                'customer_code' => [$this->tenantUnique('customers', 'customer_code', null, $tenantId)],
+            ], [
+                'customer_code.unique' => "Customer Code ':input' is already in use in your account. Please use a unique code or leave blank to auto-generate.",
+            ]);
+        }
+
         if (empty($request->confirm_duplicate)) {
-            $duplicateQuery = Customer::where('company_name', $legalName);
+            $duplicateQuery = Customer::where('tenant_id', $tenantId)
+                ->where(function ($sub) use ($legalName, $tradeName, $validated) {
+                    $sub->where('company_name', $legalName);
 
-            if (! empty($tradeName)) {
-                $duplicateQuery->orWhere('trade_name', $tradeName);
-            }
+                    if (! empty($tradeName)) {
+                        $sub->orWhere('trade_name', $tradeName);
+                    }
 
-            if (! empty($validated['gst_number'])) {
-                $duplicateQuery->orWhere('gst_number', $validated['gst_number']);
-            }
+                    if (! empty($validated['gst_number'])) {
+                        $sub->orWhere('gst_number', $validated['gst_number']);
+                    }
+                });
 
             if ($duplicateQuery->exists()) {
                 return back()
@@ -169,21 +183,21 @@ class CustomerController extends Controller
             }
         }
 
-        $tenantId = TenantManager::getTenantId();
-
-        if (! empty($validated['customer_code'])) {
-            $code = trim($validated['customer_code']);
-            if (Customer::where('customer_code', $code)->exists()) {
-                return back()
-                    ->withInput()
-                    ->withErrors(['customer_code' => "Customer Code '{$code}' is already in use in your account. Please use a unique code or leave blank to auto-generate."]);
-            }
-        } else {
-            $code = Customer::generateNextCode($tenantId);
-        }
-
         DB::beginTransaction();
         try {
+            if (! empty($validated['customer_code'])) {
+                $code = trim($validated['customer_code']);
+                if (Customer::where('tenant_id', $tenantId)->where('customer_code', $code)->exists()) {
+                    DB::rollBack();
+
+                    return back()
+                        ->withInput()
+                        ->withErrors(['customer_code' => "Customer Code '{$code}' is already in use in your account. Please use a unique code or leave blank to auto-generate."]);
+                }
+            } else {
+                $code = Customer::generateNextCode($tenantId);
+            }
+
             $customer = Customer::create([
                 'tenant_id' => $tenantId,
                 'customer_code' => $code,

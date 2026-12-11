@@ -16,7 +16,7 @@
 
         <div class="flex items-center gap-2">
             <span class="px-3.5 py-1 rounded-full text-xs font-bold bg-[#F3FED4] text-[#091315] border border-[#D7FF53]">
-                Role: {{ $user->role ?? 'ADMIN' }}
+                Role: {{ $user->effective_role }}
             </span>
         </div>
     </div>
@@ -209,28 +209,83 @@
             </div>
 
         @elseif (! $user->two_factor_confirmed_at)
-            <!-- 2FA Pending Confirmation State -->
-            <div class="space-y-6">
+            <!-- 2FA Pending Confirmation State (setup secrets fetched only after password confirmation) -->
+            <div
+                class="space-y-6"
+                x-data="{
+                    setupRevealed: false,
+                    setupLoading: false,
+                    setupError: '',
+                    qrSvg: '',
+                    secretKey: '',
+                    async revealSetup() {
+                        this.setupLoading = true;
+                        this.setupError = '';
+                        try {
+                            const qrRes = await fetch('{{ url('/user/two-factor-qr-code') }}', { headers: { 'Accept': 'application/json' } });
+                            if (qrRes.status === 423) {
+                                window.location.href = '{{ route('password.confirm') }}';
+                                return;
+                            }
+                            if (! qrRes.ok) {
+                                throw new Error('Unable to load 2FA QR setup.');
+                            }
+                            const keyRes = await fetch('{{ url('/user/two-factor-secret-key') }}', { headers: { 'Accept': 'application/json' } });
+                            if (keyRes.status === 423) {
+                                window.location.href = '{{ route('password.confirm') }}';
+                                return;
+                            }
+                            if (! keyRes.ok) {
+                                throw new Error('Unable to load 2FA setup key.');
+                            }
+                            const qrData = await qrRes.json();
+                            const keyData = await keyRes.json();
+                            this.qrSvg = qrData.svg || '';
+                            this.secretKey = keyData.secretKey || '';
+                            this.setupRevealed = true;
+                        } catch (err) {
+                            this.setupError = err.message || 'Password confirmation required to reveal setup key.';
+                        } finally {
+                            this.setupLoading = false;
+                        }
+                    }
+                }"
+            >
                 <div class="p-4 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-800 space-y-1">
                     <p class="font-bold flex items-center gap-1.5">
                         <span>⚠️</span> Finish Enabling Two-Factor Authentication
                     </p>
                     <p class="text-[11px] text-amber-700">
-                        To finish enabling two-factor authentication, scan the following QR code using your phone's authenticator app or enter the setup key, then provide the 6-digit confirmation code below.
+                        Reveal your QR code and setup key after confirming your password, scan with your authenticator app, then submit the 6-digit confirmation code below.
                     </p>
                 </div>
 
-                <div class="flex flex-col sm:flex-row items-center gap-4 sm:gap-6 p-4 sm:p-5 bg-[#F5F6F8] rounded-2xl sm:rounded-3xl border border-neutral-200/80">
+                <div>
+                    <button
+                        type="button"
+                        @click="revealSetup()"
+                        :disabled="setupLoading"
+                        class="px-4 py-2 rounded-full text-xs font-bold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] border border-[#c8f043] shadow-xs cursor-pointer transition-all"
+                    >
+                        <span x-text="setupLoading ? 'Loading Setup...' : (setupRevealed ? 'Hide Setup QR & Key' : '🔍 Reveal Setup QR & Key')"></span>
+                    </button>
+                    <p x-show="setupError" x-text="setupError" x-cloak class="text-xs text-rose-600 font-semibold mt-2"></p>
+                </div>
+
+                <div x-show="setupRevealed" x-cloak class="flex flex-col sm:flex-row items-center gap-4 sm:gap-6 p-4 sm:p-5 bg-[#F5F6F8] rounded-2xl sm:rounded-3xl border border-neutral-200/80">
                     <div class="bg-white p-3.5 rounded-2xl border border-neutral-200/80 shadow-xs">
-                        {!! $user->twoFactorQrCodeSvg() !!}
+                        <img
+                            x-show="qrSvg"
+                            :src="qrSvg ? 'data:image/svg+xml;utf8,' + encodeURIComponent(qrSvg) : ''"
+                            alt="Two-Factor QR Code"
+                            class="w-44 h-44"
+                        >
                     </div>
 
                     <div class="space-y-3 text-xs">
                         <div>
                             <span class="font-bold text-neutral-700 block">Manual Setup Key:</span>
-                            <code class="font-mono text-xs bg-white px-3 py-1.5 rounded-xl border border-neutral-200/80 select-all block mt-1 text-neutral-900 font-bold break-all">
-                                {{ decrypt($user->two_factor_secret) }}
-                            </code>
+                            <code x-text="secretKey" class="font-mono text-xs bg-white px-3 py-1.5 rounded-xl border border-neutral-200/80 select-all block mt-1 text-neutral-900 font-bold break-all"></code>
                         </div>
                         <p class="text-[11px] text-neutral-500">
                             Scan with Google Authenticator, Authy, or Apple Passwords.
@@ -279,8 +334,42 @@
             </div>
 
         @else
-            <!-- 2FA Active & Confirmed State -->
-            <div class="space-y-6">
+            <!-- 2FA Active & Confirmed State (recovery codes loaded only on password-confirmed request) -->
+            <div
+                class="space-y-6"
+                x-data="{
+                    codesVisible: false,
+                    codesLoading: false,
+                    codesError: '',
+                    recoveryCodes: [],
+                    async loadRecoveryCodes() {
+                        if (this.codesVisible) {
+                            this.codesVisible = false;
+                            this.recoveryCodes = [];
+                            return;
+                        }
+                        this.codesLoading = true;
+                        this.codesError = '';
+                        try {
+                            const res = await fetch('{{ url('/user/two-factor-recovery-codes') }}', { headers: { 'Accept': 'application/json' } });
+                            if (res.status === 423) {
+                                window.location.href = '{{ route('password.confirm') }}';
+                                return;
+                            }
+                            if (! res.ok) {
+                                throw new Error('Unable to retrieve recovery codes.');
+                            }
+                            const data = await res.json();
+                            this.recoveryCodes = Array.isArray(data) ? data : [];
+                            this.codesVisible = true;
+                        } catch (err) {
+                            this.codesError = err.message || 'Password confirmation required to view recovery codes.';
+                        } finally {
+                            this.codesLoading = false;
+                        }
+                    }
+                }"
+            >
                 <div class="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-xs text-emerald-800 space-y-1">
                     <p class="font-bold flex items-center gap-1.5">
                         <span>✓</span> Two-Factor Authentication is Active
@@ -290,21 +379,32 @@
                     </p>
                 </div>
 
-                <!-- Recovery Codes Section -->
+                <!-- Recovery Codes Section (Protected behind password.confirm endpoint) -->
                 <div class="space-y-3">
-                    <h4 class="font-bold text-xs text-neutral-900 uppercase tracking-wider font-mono">
-                        Emergency Recovery Codes
-                    </h4>
-                    <p class="text-xs text-neutral-500">
-                        Store these recovery codes in a safe place. If you ever lose access to your authenticator app, each code can be used once to access your account.
-                    </p>
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h4 class="font-bold text-xs text-neutral-900 uppercase tracking-wider font-mono">
+                                Emergency Recovery Codes
+                            </h4>
+                            <p class="text-xs text-neutral-500">
+                                Store these recovery codes in a safe place. Each code can be used once to access your account.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            @click="loadRecoveryCodes()"
+                            :disabled="codesLoading"
+                            class="px-4 py-2 rounded-full text-xs font-bold text-neutral-800 bg-neutral-100 hover:bg-neutral-200 border border-neutral-200/80 cursor-pointer transition-all"
+                        >
+                            <span x-text="codesLoading ? 'Loading...' : (codesVisible ? '🙈 Hide Recovery Codes' : '👁️ View Recovery Codes')"></span>
+                        </button>
+                    </div>
+                    <p x-show="codesError" x-text="codesError" x-cloak class="text-xs text-rose-600 font-semibold"></p>
 
-                    <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 p-4 bg-[#F5F6F8] rounded-2xl border border-neutral-200/80 font-mono text-xs text-neutral-800 font-semibold select-all">
-                        @foreach ($user->recoveryCodes() as $code)
-                            <div class="p-2.5 bg-white rounded-xl border border-neutral-200/80 text-center tracking-wider">
-                                {{ $code }}
-                            </div>
-                        @endforeach
+                    <div x-show="codesVisible" x-cloak class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 p-4 bg-[#F5F6F8] rounded-2xl border border-neutral-200/80 font-mono text-xs text-neutral-800 font-semibold select-all">
+                        <template x-for="code in recoveryCodes" :key="code">
+                            <div x-text="code" class="p-2.5 bg-white rounded-xl border border-neutral-200/80 text-center tracking-wider"></div>
+                        </template>
                     </div>
                 </div>
 
@@ -333,6 +433,144 @@
             </div>
         @endif
     </div>
+
+    <!-- 3.5 Passkeys (WebAuthn Passwordless Authentication) -->
+    @if (Route::has('passkey.registration-options') && Route::has('passkey.store'))
+    <div class="bg-white p-4 sm:p-8 rounded-2xl sm:rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] space-y-5"
+        x-data="{
+            passkeyName: '',
+            busy: false,
+            errorMsg: '',
+            successMsg: '',
+            b64uToBuf(val) {
+                const pad = val.replace(/-/g, '+').replace(/_/g, '/');
+                const bin = atob(pad + '='.repeat((4 - (pad.length % 4)) % 4));
+                return Uint8Array.from(bin, c => c.charCodeAt(0)).buffer;
+            },
+            bufToB64u(buf) {
+                const bytes = new Uint8Array(buf);
+                let bin = '';
+                for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+                return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+            },
+            async registerPasskey() {
+                this.errorMsg = '';
+                this.successMsg = '';
+                if (!window.PublicKeyCredential || !navigator.credentials) {
+                    this.errorMsg = 'Passkeys / WebAuthn are not supported in this browser or context.';
+                    return;
+                }
+                const label = (this.passkeyName || '').trim() || 'ERP Workspace Passkey';
+                this.busy = true;
+                try {
+                    const optRes = await fetch('{{ route('passkey.registration-options') }}', {
+                        headers: { 'Accept': 'application/json' },
+                        credentials: 'same-origin'
+                    });
+                    if (optRes.status === 423) {
+                        window.location.href = '{{ route('password.confirm') }}';
+                        return;
+                    }
+                    if (!optRes.ok) throw new Error('Could not obtain passkey registration options.');
+                    const { options } = await optRes.json();
+                    const publicKey = (typeof PublicKeyCredential.parseCreationOptionsFromJSON === 'function')
+                        ? PublicKeyCredential.parseCreationOptionsFromJSON(options)
+                        : {
+                            ...options,
+                            challenge: this.b64uToBuf(options.challenge),
+                            user: { ...options.user, id: this.b64uToBuf(options.user.id) },
+                            excludeCredentials: (options.excludeCredentials || []).map(c => ({ ...c, id: this.b64uToBuf(c.id) })),
+                        };
+                    const cred = await navigator.credentials.create({ publicKey });
+                    if (!cred) throw new Error('Passkey creation cancelled.');
+                    const payload = (typeof cred.toJSON === 'function')
+                        ? cred.toJSON()
+                        : {
+                            id: cred.id,
+                            rawId: this.bufToB64u(cred.rawId),
+                            type: cred.type,
+                            response: {
+                                clientDataJSON: this.bufToB64u(cred.response.clientDataJSON),
+                                attestationObject: this.bufToB64u(cred.response.attestationObject),
+                                transports: cred.response.getTransports ? cred.response.getTransports() : [],
+                            },
+                            clientExtensionResults: cred.getClientExtensionResults ? cred.getClientExtensionResults() : {},
+                        };
+                    const storeRes = await fetch('{{ route('passkey.store') }}', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-CSRF-TOKEN': document.querySelector('meta[name=csrf-token]')?.content || '{{ csrf_token() }}'
+                        },
+                        credentials: 'same-origin',
+                        body: JSON.stringify({ name: label, credential: payload })
+                    });
+                    if (storeRes.status === 423) {
+                        window.location.href = '{{ route('password.confirm') }}';
+                        return;
+                    }
+                    const storeData = await storeRes.json().catch(() => ({}));
+                    if (!storeRes.ok) {
+                        throw new Error(storeData.message || 'Passkey registration failed.');
+                    }
+                    window.location.reload();
+                } catch (err) {
+                    this.errorMsg = (err && err.name === 'NotAllowedError')
+                        ? 'Passkey registration was dismissed by the browser/authenticator.'
+                        : (err?.message || 'Unable to register passkey.');
+                } finally {
+                    this.busy = false;
+                }
+            }
+        }">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+                <h3 class="font-bold text-base text-neutral-900 flex items-center gap-2 font-display">
+                    <span>🔑</span> Passkeys (Passwordless Sign-In)
+                </h3>
+                <p class="text-xs text-neutral-500 mt-1">
+                    Register hardware security keys or biometric platform passkeys for phishing-resistant login.
+                </p>
+            </div>
+            <span class="px-3 py-1 rounded-full text-[11px] font-bold font-mono bg-[#F5F6F8] text-neutral-700 border border-neutral-200">
+                {{ $user->passkeys->count() }} Registered
+            </span>
+        </div>
+
+        @if ($user->passkeys->isNotEmpty())
+            <div class="divide-y divide-neutral-100 border border-neutral-200/80 rounded-2xl overflow-hidden text-xs">
+                @foreach ($user->passkeys as $pk)
+                    <div class="p-3.5 bg-[#F5F6F8]/60 flex items-center justify-between gap-3">
+                        <div>
+                            <p class="font-bold text-neutral-900">{{ $pk->name }}</p>
+                            <p class="text-[11px] text-neutral-500 font-mono">
+                                Last used: {{ $pk->last_used_at ? $pk->last_used_at->diffForHumans() : 'Never' }}
+                            </p>
+                        </div>
+                        <form method="POST" action="{{ route('passkey.destroy', $pk->id) }}" onsubmit="return confirm('Remove this passkey?')">
+                            @csrf
+                            @method('DELETE')
+                            <button type="submit" class="px-3 py-1.5 rounded-full text-[11px] font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 cursor-pointer">
+                                Remove
+                            </button>
+                        </form>
+                    </div>
+                @endforeach
+            </div>
+        @endif
+
+        <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 text-xs">
+            <input type="text" x-model="passkeyName" placeholder="Passkey label (e.g. Work Laptop TouchID)"
+                class="flex-1 px-3.5 py-2 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-[#091315] focus:outline-hidden">
+            <button type="button" @click="registerPasskey()" :disabled="busy"
+                class="px-5 py-2 rounded-full font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] border border-[#c8f043] transition-all cursor-pointer disabled:opacity-50 shrink-0">
+                <span x-text="busy ? 'Waiting for Device...' : '+ Register Passkey'"></span>
+            </button>
+        </div>
+        <p x-show="errorMsg" x-text="errorMsg" x-cloak class="text-xs text-rose-600 font-semibold"></p>
+    </div>
+    @endif
 
     <!-- 4. Spatie RBAC Roles & Permissions Matrix -->
     <div class="bg-white p-4 sm:p-8 rounded-2xl sm:rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] space-y-4">

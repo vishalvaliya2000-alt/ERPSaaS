@@ -8,10 +8,10 @@ use App\Models\Product;
 use Illuminate\Support\Enumerable;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
-use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Concerns\WithMapping;
+use Maatwebsite\Excel\Concerns\WithTitle;
 
-class ProductsExport implements FromCollection, WithHeadings, WithTitle, WithMapping
+class ProductsExport implements FromCollection, WithHeadings, WithMapping, WithTitle
 {
     public function collection(): Enumerable
     {
@@ -34,12 +34,12 @@ class ProductsExport implements FromCollection, WithHeadings, WithTitle, WithMap
     public function map(mixed $product): array
     {
         return [
-            $product->product_code,
-            $product->product_name,
-            $product->category->name ?? 'Dehydrated',
-            $product->uom,
+            sanitizeExcelCell($product->product_code),
+            sanitizeExcelCell($product->product_name),
+            sanitizeExcelCell($product->category->name ?? 'Dehydrated'),
+            sanitizeExcelCell($product->uom),
             (float) $product->standard_rate,
-            $product->hsn_code,
+            sanitizeExcelCell($product->hsn_code),
             $product->is_active ? 'Yes' : 'No',
         ];
     }

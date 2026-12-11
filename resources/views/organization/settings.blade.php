@@ -7,9 +7,12 @@
     <!-- Header -->
     <div class="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div class="flex items-center gap-4">
-            @if(!empty($tenant?->logo_url))
+            @php
+                $resolvedLogoUrl = $tenant?->resolved_logo_url;
+            @endphp
+            @if(!empty($resolvedLogoUrl))
                 <div class="w-14 h-14 rounded-2xl bg-white p-1.5 flex items-center justify-center border border-slate-200 shadow-md shrink-0 overflow-hidden">
-                    <img src="{{ asset($tenant?->logo_url) }}" alt="{{ $tenant?->name ?? 'Company' }}" class="w-full h-full object-contain">
+                    <img src="{{ $resolvedLogoUrl }}" alt="{{ $tenant?->name ?? 'Company' }}" class="w-full h-full object-contain">
                 </div>
             @else
                 <div class="w-14 h-14 rounded-2xl text-white font-black text-2xl flex items-center justify-center shadow-xs shrink-0 bg-slate-900">

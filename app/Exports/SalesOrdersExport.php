@@ -17,16 +17,16 @@ class SalesOrdersExport implements FromArray, WithHeadings, WithTitle
         foreach ($orders as $so) {
             foreach ($so->items as $it) {
                 $rows[] = [
-                    $so->order_number,
+                    sanitizeExcelCell($so->order_number),
                     $so->order_date ? $so->order_date->format('Y-m-d') : '',
-                    $so->customer->company_name ?? '',
-                    $it->product->product_name ?? '',
+                    sanitizeExcelCell($so->customer->company_name ?? ''),
+                    sanitizeExcelCell($it->product->product_name ?? ''),
                     (float) $it->order_qty,
                     (float) $it->rate,
                     (float) $it->order_value,
                     (float) $it->shipped_qty,
                     (float) $it->balance_qty,
-                    $it->status,
+                    sanitizeExcelCell($it->status),
                 ];
             }
         }

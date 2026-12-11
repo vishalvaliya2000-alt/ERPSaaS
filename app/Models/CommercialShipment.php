@@ -42,6 +42,7 @@ class CommercialShipment extends Model
 
     protected $appends = [
         'shipment_date_formatted',
+        'lr_url',
     ];
 
     public function getShipmentDateFormattedAttribute(): string
@@ -144,12 +145,18 @@ class CommercialShipment extends Model
 
     public function getLrUrlAttribute(): ?string
     {
+        if ($this->relationLoaded('lrDocument') && $this->lrDocument) {
+            return route('documents.preview', $this->lrDocument->id);
+        }
+
         if (! empty($this->proof_document_url)) {
-            if (str_starts_with($this->proof_document_url, 'http')) {
+            if (str_starts_with($this->proof_document_url, 'http://') || str_starts_with($this->proof_document_url, 'https://')) {
                 return $this->proof_document_url;
             }
 
-            return asset('storage/'.$this->proof_document_url);
+            if (! empty($this->id)) {
+                return route('shipments.lr-preview', $this->id);
+            }
         }
 
         return null;

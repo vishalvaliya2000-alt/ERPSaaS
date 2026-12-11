@@ -1,5 +1,7 @@
 <?php
 
+use Composer\CaBundle\CaBundle;
+
 return [
 
     /*
@@ -14,6 +16,8 @@ return [
     */
 
     'default' => env('FILESYSTEM_DISK', 'local'),
+
+    'legacy_public_fallback' => env('FILESYSTEM_LEGACY_PUBLIC_FALLBACK', true),
 
     /*
     |--------------------------------------------------------------------------
@@ -56,10 +60,11 @@ return [
             'url' => env('AWS_URL'),
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            'visibility' => 'private',
             'throw' => false,
             'report' => false,
             'http' => [
-                'verify' => env('AWS_CA_BUNDLE', class_exists(\Composer\CaBundle\CaBundle::class) ? \Composer\CaBundle\CaBundle::getSystemCaRootBundlePath() : true),
+                'verify' => env('AWS_CA_BUNDLE', class_exists(CaBundle::class) ? CaBundle::getSystemCaRootBundlePath() : true),
             ],
         ],
 
@@ -76,11 +81,9 @@ return [
             'throw' => false,
             'report' => false,
             'http' => [
-                'verify' => env('B2_CA_BUNDLE', env('AWS_CA_BUNDLE', class_exists(\Composer\CaBundle\CaBundle::class) ? \Composer\CaBundle\CaBundle::getSystemCaRootBundlePath() : true)),
+                'verify' => env('B2_CA_BUNDLE', env('AWS_CA_BUNDLE', class_exists(CaBundle::class) ? CaBundle::getSystemCaRootBundlePath() : true)),
             ],
         ],
-
-
 
     ],
 

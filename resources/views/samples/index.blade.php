@@ -99,7 +99,7 @@
                 <div class="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap pt-3 border-t border-slate-100">
                     <button
                         type="button"
-                        @click="openFeedbackModal({{ $s->id }}, '{{ addslashes($s->customer->company_name ?? 'Client') }}', '{{ addslashes($s->remarks ?? '') }}')"
+                        @click="openFeedbackModal({{ $s->id }}, @js($s->customer->company_name ?? 'Client'), @js($s->remarks ?? ''))"
                         class="px-3.5 py-1.5 rounded-lg text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 cursor-pointer"
                     >
                         📝 Edit Feedback / Remarks

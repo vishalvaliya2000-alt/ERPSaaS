@@ -2,14 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Tenant;
 use App\Models\User;
 use App\Services\ColorPaletteService;
 use App\Services\TenantManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Spatie\Permission\Models\Role;
 
 class TenantController extends Controller
 {
@@ -19,6 +22,8 @@ class TenantController extends Controller
         if (! $tenant) {
             abort(403, 'Unauthorized: No active tenant context.');
         }
+
+        Gate::authorize('manageSettings', $tenant);
 
         return view('organization.settings', compact('tenant'));
     }
@@ -30,11 +35,13 @@ class TenantController extends Controller
             abort(403, 'Unauthorized: No active tenant context.');
         }
 
+        Gate::authorize('manageSettings', $tenant);
+
         $validated = $request->validate([
             'name' => 'required|string|max:150',
             'tagline' => 'nullable|string|max:255',
             'industry' => 'nullable|string|max:100',
-            'logo' => 'nullable|image|mimes:jpeg,png,jpg,svg,webp|max:4096',
+            'logo' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:4096',
             'remove_logo' => 'nullable|boolean',
             'primary_color' => 'nullable|string|max:20',
             'accent_color' => 'nullable|string|max:20',
@@ -68,18 +75,22 @@ class TenantController extends Controller
         DB::beginTransaction();
         try {
             // 1. Handle Logo Upload or Removal
+            $publicDisk = function_exists('publicAssetStorageDisk') ? publicAssetStorageDisk() : 'public';
+
             if ($request->boolean('remove_logo')) {
                 if ($tenant->logo_url) {
-                    $relativeLogo = str_replace('storage/', '', $tenant->logo_url);
-                    $disk = resolveStorageDiskForFile($relativeLogo);
-                    if (Storage::disk($disk)->exists($relativeLogo)) {
-                        Storage::disk($disk)->delete($relativeLogo);
+                    $relativeLogo = Tenant::extractLogoStorageKey($tenant->logo_url, $publicDisk);
+                    if ($relativeLogo !== null) {
+                        $disk = resolvePublicAssetStorageDisk($relativeLogo);
+                        if (Storage::disk($disk)->exists($relativeLogo)) {
+                            Storage::disk($disk)->delete($relativeLogo);
+                        }
                     }
                 }
                 $tenant->logo_url = null;
             } elseif ($request->hasFile('logo')) {
                 $file = $request->file('logo');
-                $disk = appStorageDisk();
+                $disk = $publicDisk;
                 $path = $file->store('logos', $disk);
                 $tenant->logo_url = $disk === 'public' ? ('storage/'.$path) : Storage::disk($disk)->url($path);
 
@@ -131,7 +142,10 @@ class TenantController extends Controller
         if (! $tenant) {
             abort(403, 'Unauthorized: No active tenant context.');
         }
-        $members = User::where('tenant_id', $tenant->id)->get();
+
+        Gate::authorize('manageTeam', $tenant);
+
+        $members = User::with('roles')->where('tenant_id', $tenant->id)->get();
 
         return view('organization.team', compact('tenant', 'members'));
     }
@@ -143,14 +157,18 @@ class TenantController extends Controller
             abort(403, 'Unauthorized: No active tenant context.');
         }
 
+        Gate::authorize('manageTeam', $tenant);
+
         $validated = $request->validate([
             'first_name' => 'required|string|max:100',
             'last_name' => 'required|string|max:100',
             'email' => 'required|email|max:150|unique:users,email',
             'phone' => 'nullable|string|max:30',
-            'role' => 'required|in:OWNER,ADMIN,SALES,DISPATCH,ACCOUNTS,VIEWER',
+            'role' => 'required|in:OWNER,ADMIN,MANAGING_DIRECTOR,SALES,DISPATCH,ACCOUNTS,VIEWER',
             'password' => 'required|min:6',
         ]);
+
+        Gate::authorize('inviteRole', [$tenant, $validated['role']]);
 
         DB::beginTransaction();
         try {
@@ -164,7 +182,14 @@ class TenantController extends Controller
                 'is_active' => true,
             ]);
 
-            $user->assignRole($validated['role']);
+            Role::firstOrCreate(['name' => $validated['role'], 'guard_name' => 'web']);
+            $user->syncRoles([$validated['role']]);
+            $tenant->users()->syncWithoutDetaching([
+                $user->id => [
+                    'role' => $validated['role'],
+                    'is_default' => true,
+                ],
+            ]);
 
             DB::commit();
 
@@ -186,15 +211,20 @@ class TenantController extends Controller
         if (! $tenant) {
             abort(403, 'Unauthorized: No active tenant context.');
         }
-        $currentUser = auth()->user();
 
-        if ($userId == $currentUser->id) {
+        Gate::authorize('manageTeam', $tenant);
+
+        $currentUser = auth()->user();
+        $targetUser = User::where('tenant_id', $tenant->id)->findOrFail($userId);
+
+        if ((int) $targetUser->id === (int) $currentUser->id) {
             return back()->with('error', 'You cannot remove your own active account.');
         }
 
+        Gate::authorize('removeMember', [$tenant, $targetUser]);
+
         DB::beginTransaction();
         try {
-            $targetUser = User::where('tenant_id', $tenant->id)->findOrFail($userId);
             $targetUser->delete();
 
             DB::commit();
@@ -208,5 +238,62 @@ class TenantController extends Controller
 
             return back()->with('error', 'Failed to remove team member: '.$e->getMessage());
         }
+    }
+
+    /**
+     * Serve an active tenant's public brand logo strictly from logos/ across local public or B2/S3.
+     * Supports both legacy 'storage/logos/...' DB values and full B2/S3 URLs without requiring
+     * anonymous B2 bucket permissions and never exposes confidential document directories.
+     */
+    public function logo(int $tenantId)
+    {
+        $tenant = Tenant::where('is_active', true)->findOrFail($tenantId);
+        $key = Tenant::extractLogoStorageKey($tenant->logo_url);
+
+        if ($key === null) {
+            abort(404, 'Organization logo not found.');
+        }
+
+        $ext = strtolower(pathinfo($key, PATHINFO_EXTENSION));
+        $allowedMimeMap = [
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            'svg' => 'image/svg+xml',
+        ];
+
+        if (! isset($allowedMimeMap[$ext])) {
+            abort(404, 'Organization logo format is not supported.');
+        }
+
+        $disk = resolvePublicAssetStorageDisk($key);
+        if (! Storage::disk($disk)->exists($key)) {
+            abort(404, 'Organization logo file not found in storage.');
+        }
+
+        $stream = Storage::disk($disk)->readStream($key);
+        if (! is_resource($stream)) {
+            abort(404, 'Organization logo stream unavailable.');
+        }
+
+        $headers = [
+            'Content-Type' => $allowedMimeMap[$ext],
+            'Content-Disposition' => 'inline; filename="'.addslashes(basename($key)).'"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'public, max-age=86400',
+        ];
+
+        if ($ext === 'svg') {
+            $headers['Content-Security-Policy'] = "default-src 'none'; sandbox";
+        }
+
+        return response()->stream(function () use ($stream) {
+            fpassthru($stream);
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }, 200, $headers);
     }
 }

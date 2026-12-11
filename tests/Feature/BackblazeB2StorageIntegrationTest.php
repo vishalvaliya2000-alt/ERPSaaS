@@ -6,7 +6,6 @@ use App\Models\DocumentVersion;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\TenantManager;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
@@ -32,26 +31,30 @@ beforeEach(function () {
     }
 
     TenantManager::setTenant($this->tenant);
+    Storage::fake('local');
     Storage::fake('public');
     Storage::fake('b2');
 });
 
-test('appStorageDisk safely returns b2 when configured or falls back to public', function () {
-    // When default is local and no cloud keys
+test('appStorageDisk safely returns b2 when configured or falls back to private local', function () {
+    // When default is local and no cloud keys -> private 'local' disk
     Config::set('filesystems.default', 'local');
-    expect(appStorageDisk())->toBe('public');
+    expect(appStorageDisk())->toBe('local');
+    expect(publicAssetStorageDisk())->toBe('public');
 
     // When default is b2 and keys are configured
     Config::set('filesystems.default', 'b2');
     Config::set('filesystems.disks.b2.key', 'test_b2_key_id');
     expect(appStorageDisk())->toBe('b2');
+    expect(publicAssetStorageDisk())->toBe('b2');
 
-    // When default is b2 but key is missing
+    // When default is b2 but key is missing -> falls back to private 'local'
     Config::set('filesystems.disks.b2.key', null);
-    expect(appStorageDisk())->toBe('public');
+    expect(appStorageDisk())->toBe('local');
+    expect(publicAssetStorageDisk())->toBe('public');
 });
 
-test('resolveStorageDiskForFile finds file on b2 or falls back to local public', function () {
+test('resolveStorageDiskForFile resolves b2, then private local, then legacy public', function () {
     Config::set('filesystems.default', 'b2');
     Config::set('filesystems.disks.b2.key', 'test_b2_key_id');
 
@@ -59,8 +62,12 @@ test('resolveStorageDiskForFile finds file on b2 or falls back to local public',
     Storage::disk('b2')->put('documents/test_b2.pdf', 'B2 Content');
     expect(resolveStorageDiskForFile('documents/test_b2.pdf'))->toBe('b2');
 
-    // Legacy file only in local public
-    Storage::disk('public')->put('documents/legacy_local.pdf', 'Local Content');
+    // File in private local disk (when absent from b2)
+    Storage::disk('local')->put('documents/private_local.pdf', 'Private Local Content');
+    expect(resolveStorageDiskForFile('documents/private_local.pdf'))->toBe('local');
+
+    // Legacy file only in public disk
+    Storage::disk('public')->put('documents/legacy_local.pdf', 'Legacy Public Content');
     expect(resolveStorageDiskForFile('documents/legacy_local.pdf'))->toBe('public');
 });
 
@@ -83,7 +90,7 @@ test('document preview and download stream seamlessly from b2 disk', function ()
         'current_version' => 1,
     ]);
 
-    $storedPath = 'documents/' . $this->tenant->id . '/doc_b2_001.pdf';
+    $storedPath = 'documents/'.$this->tenant->id.'/doc_b2_001.pdf';
     Storage::disk('b2')->put($storedPath, 'PDF content in Backblaze B2');
 
     DocumentVersion::create([

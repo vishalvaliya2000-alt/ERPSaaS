@@ -669,7 +669,7 @@
                                     'Vishal Valiya' }}</p>
                                 <span
                                     class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-[#F5F6F8] text-neutral-700 border border-neutral-200">
-                                    {{ $currentUser?->role ?? 'ADMIN' }}
+                                    {{ $currentUser?->effective_role ?? 'VIEWER' }}
                                 </span>
                             </div>
                             <p class="text-[10px] font-medium text-neutral-400">{{ $currentUser?->designation ?? 'Administrator' }}</p>
@@ -797,7 +797,8 @@
             class="fixed inset-0 z-[100] bg-black/60 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
             <div @click.outside="isQuickAddOpen = false"
                 class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-neutral-200/80 w-full max-w-lg overflow-hidden max-h-[92vh] flex flex-col text-xs"
-                x-data="{ tab: 'task' }">
+                x-data="{ tab: 'task' }"
+                @set-quick-add-tab.window="tab = $event.detail">
                 <div class="p-4 sm:p-5 bg-[#091315] text-white flex items-center justify-between shrink-0">
                     <div>
                         <h3 class="font-bold text-sm tracking-wide font-display">Quick Add Record</h3>
@@ -906,6 +907,11 @@
                                 <input type="number" name="estimated_value" placeholder="e.g. 500000"
                                     class="w-full px-3.5 py-2 text-xs border border-neutral-300 rounded-xl focus:ring-2 focus:ring-[#091315] focus:outline-hidden">
                             </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-bold text-neutral-700 mb-1">Scheduled Next Action *</label>
+                            <input type="text" name="next_action" value="Call prospect to introduce catalog & arrange evaluation sample" placeholder="e.g. Call buyer & send rate card"
+                                class="w-full px-3.5 py-2 text-xs border border-neutral-300 rounded-xl focus:ring-2 focus:ring-[#091315] focus:outline-hidden" required>
                         </div>
                         <div class="pt-3 border-t border-neutral-100 flex justify-end gap-2">
                             <button type="button" @click="isQuickAddOpen = false"

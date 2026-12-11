@@ -76,29 +76,41 @@ class Customer extends Model
 
         $resolvedTenantId = (int) $resolvedTenantId;
 
-        $tenantExists = Tenant::where('id', $resolvedTenantId)->where('is_active', true)->exists();
-        if (! $tenantExists) {
-            throw new \InvalidArgumentException("Cannot generate customer code for invalid or inactive tenant [{$resolvedTenantId}].");
-        }
+        $compute = function () use ($resolvedTenantId): string {
+            $tenant = Tenant::where('id', $resolvedTenantId)
+                ->where('is_active', true)
+                ->lockForUpdate()
+                ->first();
 
-        $query = static::withoutGlobalScope(TenantScope::class)
-            ->where('tenant_id', $resolvedTenantId);
+            if (! $tenant) {
+                throw new \InvalidArgumentException("Cannot generate customer code for invalid or inactive tenant [{$resolvedTenantId}].");
+            }
 
-        $codes = $query->whereNotNull('customer_code')->pluck('customer_code');
+            $codes = static::withoutGlobalScope(TenantScope::class)
+                ->where('tenant_id', $resolvedTenantId)
+                ->whereNotNull('customer_code')
+                ->pluck('customer_code');
 
-        $maxNum = 0;
-        foreach ($codes as $code) {
-            if (preg_match('/CUST[-_]?(\d+)/i', $code, $matches)) {
-                $num = (int) $matches[1];
-                if ($num > $maxNum) {
-                    $maxNum = $num;
+            $maxNum = 0;
+            foreach ($codes as $code) {
+                if (preg_match('/CUST[-_]?(\d+)/i', $code, $matches)) {
+                    $num = (int) $matches[1];
+                    if ($num > $maxNum) {
+                        $maxNum = $num;
+                    }
                 }
             }
+
+            $nextNum = $maxNum + 1;
+
+            return 'CUST-'.str_pad((string) $nextNum, 4, '0', STR_PAD_LEFT);
+        };
+
+        if (DB::transactionLevel() > 0) {
+            return $compute();
         }
 
-        $nextNum = $maxNum + 1;
-
-        return 'CUST-'.str_pad((string) $nextNum, 4, '0', STR_PAD_LEFT);
+        return DB::transaction($compute);
     }
 
     /**
@@ -254,7 +266,9 @@ class Customer extends Model
 
         $netOutstanding = max(0.00, round($grossDue - $totalDeductions, 2));
 
-        $this->update(['outstanding_amount' => $netOutstanding]);
+        if (round((float) $this->outstanding_amount, 2) !== $netOutstanding) {
+            $this->update(['outstanding_amount' => $netOutstanding]);
+        }
 
         return $netOutstanding;
     }

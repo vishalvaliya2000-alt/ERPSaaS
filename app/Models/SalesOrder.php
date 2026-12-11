@@ -3,11 +3,15 @@
 namespace App\Models;
 
 use App\Models\Traits\BelongsToTenant;
+use App\Scopes\TenantScope;
+use App\Services\TenantSequenceService;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class SalesOrder extends Model
 {
@@ -44,6 +48,7 @@ class SalesOrder extends Model
         'last_revised_at' => 'datetime',
         'revision_number' => 'integer',
         'subtotal' => 'decimal:2',
+        'tax_amount' => 'decimal:2',
         'total_amount' => 'decimal:2',
         'advance_required' => 'decimal:2',
         'advance_received' => 'decimal:2',
@@ -187,56 +192,82 @@ class SalesOrder extends Model
     }
 
     /**
-     * Atomically record an advance payment against this sales order.
+     * Atomically record an advance payment against this sales order under row lock.
      */
     public function recordAdvance(float $amount, string $paymentMode, ?string $refNumber = null, ?string $remarks = null, $receiptDate = null): PaymentReceipt
     {
-        $receiptNumber = 'ADV-'.date('Ymd').'-'.rand(100, 999);
-        $date = $receiptDate ? Carbon::parse($receiptDate) : Carbon::now();
+        $execute = function () use ($amount, $paymentMode, $refNumber, $remarks, $receiptDate): PaymentReceipt {
+            $lockedOrder = static::withoutGlobalScope(TenantScope::class)
+                ->where('tenant_id', $this->tenant_id)
+                ->where('id', $this->id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        $receipt = PaymentReceipt::create([
-            'tenant_id' => $this->tenant_id,
-            'receipt_number' => $receiptNumber,
-            'sales_order_id' => $this->id,
-            'invoice_id' => null,
-            'receipt_type' => 'PO_ADVANCE',
-            'customer_id' => $this->customer_id,
-            'receipt_date' => $date,
-            'amount_received' => $amount,
-            'payment_mode' => $paymentMode,
-            'reference_number' => $refNumber,
-            'remarks' => $remarks ?: "Advance received against PO #{$this->order_number}",
-        ]);
-
-        $newAdvance = (float) $this->advance_received + $amount;
-        $newBalance = max(0, (float) $this->total_amount - $newAdvance);
-
-        $updates = [
-            'advance_received' => $newAdvance,
-            'balance_amount' => $newBalance,
-        ];
-
-        // If status was ADVANCE_PENDING and advance meets or exceeds required advance (or if no specific required advance was set)
-        if ($this->status === 'ADVANCE_PENDING') {
-            $required = (float) $this->advance_required;
-            if ($required <= 0 || $newAdvance >= $required) {
-                $updates['status'] = 'CONFIRMED';
+            $remainingContractBalance = max(0.0, (float) $lockedOrder->total_amount - (float) $lockedOrder->advance_received);
+            if ($amount > ($remainingContractBalance + 0.01)) {
+                throw ValidationException::withMessages([
+                    'amount_received' => ["Advance amount exceeds remaining contract balance ({$remainingContractBalance}) on PO {$lockedOrder->order_number}."],
+                ]);
             }
+
+            $date = $receiptDate ? Carbon::parse($receiptDate) : Carbon::now();
+            $receiptNumber = TenantSequenceService::nextNumber(
+                (int) $lockedOrder->tenant_id,
+                'payment_receipts',
+                'receipt_number',
+                'ADV-'.$date->format('Ymd'),
+                3
+            );
+
+            $receipt = PaymentReceipt::create([
+                'tenant_id' => $lockedOrder->tenant_id,
+                'receipt_number' => $receiptNumber,
+                'sales_order_id' => $lockedOrder->id,
+                'invoice_id' => null,
+                'receipt_type' => 'PO_ADVANCE',
+                'customer_id' => $lockedOrder->customer_id,
+                'receipt_date' => $date,
+                'amount_received' => $amount,
+                'payment_mode' => $paymentMode,
+                'reference_number' => $refNumber,
+                'remarks' => $remarks ?: "Advance received against PO #{$lockedOrder->order_number}",
+            ]);
+
+            $newAdvance = round((float) $lockedOrder->advance_received + $amount, 2);
+            $newBalance = max(0, round((float) $lockedOrder->total_amount - $newAdvance, 2));
+
+            $updates = [
+                'advance_received' => $newAdvance,
+                'balance_amount' => $newBalance,
+            ];
+
+            if ($lockedOrder->status === 'ADVANCE_PENDING') {
+                $required = (float) $lockedOrder->advance_required;
+                if ($required <= 0 || $newAdvance >= $required) {
+                    $updates['status'] = 'CONFIRMED';
+                }
+            }
+
+            $lockedOrder->update($updates);
+            $this->setRawAttributes($lockedOrder->getAttributes());
+
+            ActivityLog::create([
+                'tenant_id' => $lockedOrder->tenant_id,
+                'customer_id' => $lockedOrder->customer_id,
+                'activity_type' => 'PAYMENT',
+                'title' => 'Advance Received ('.formatINR($amount).')',
+                'description' => "Received {$paymentMode} (Ref: {$refNumber}) against PO {$lockedOrder->order_number}.",
+                'occurred_at' => $date,
+            ]);
+
+            return $receipt;
+        };
+
+        if (DB::transactionLevel() > 0) {
+            return $execute();
         }
 
-        $this->update($updates);
-
-        // Log Activity
-        ActivityLog::create([
-            'tenant_id' => $this->tenant_id,
-            'customer_id' => $this->customer_id,
-            'activity_type' => 'PAYMENT',
-            'title' => 'Advance Received ('.formatINR($amount).')',
-            'description' => "Received {$paymentMode} (Ref: {$refNumber}) against PO {$this->order_number}.",
-            'occurred_at' => $date,
-        ]);
-
-        return $receipt;
+        return DB::transaction($execute);
     }
 
     public function totalOrderedQty(): float
@@ -261,16 +292,24 @@ class SalesOrder extends Model
 
     public function totalInvoicedAmount(): float
     {
-        if ($this->relationLoaded('invoices')) {
-            return (float) $this->invoices->sum('subtotal');
-        }
+        $invoices = $this->relationLoaded('invoices')
+            ? $this->invoices
+            : $this->invoices()->get(['id', 'sales_order_id', 'material_subtotal', 'subtotal']);
 
-        return (float) $this->invoices()->sum('subtotal');
+        $sum = $invoices->sum(function ($invoice) {
+            $mat = (float) ($invoice->material_subtotal ?? 0);
+
+            return $mat > 0 ? $mat : (float) ($invoice->subtotal ?? 0);
+        });
+
+        return round((float) $sum, 2);
     }
 
     public function remainingInvoicableAmount(): float
     {
-        return max(0, (float) $this->total_amount - $this->totalInvoicedAmount());
+        $orderCapacity = (float) ($this->subtotal > 0 ? $this->subtotal : $this->total_amount);
+
+        return max(0.0, round($orderCapacity - $this->totalInvoicedAmount(), 2));
     }
 
     public function isFullyInvoiced(): bool

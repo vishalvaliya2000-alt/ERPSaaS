@@ -2,26 +2,38 @@
 
 namespace App\Services;
 
-use App\Models\CommercialShipment;
 use App\Models\Customer;
 use App\Models\Invoice;
-use App\Models\InvoiceItem;
 use App\Models\Lead;
-use App\Models\PaymentReceipt;
 use App\Models\Product;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderItem;
 use App\Models\Sample;
 use Carbon\Carbon;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 class DashboardAnalyticsService
 {
+    public static function cacheKey(int $tenantId): string
+    {
+        return "dashboard_analytics_{$tenantId}";
+    }
+
+    public static function forgetTenantCache(?int $tenantId): void
+    {
+        if ($tenantId && $tenantId > 0) {
+            Cache::forget(self::cacheKey($tenantId));
+        }
+    }
+
     /**
      * Get compiled analytics bundle for initial hydration or API responses
      */
     public function getAllAnalytics(?int $tenantId = null, array $filters = []): array
     {
-        $tenantId = $tenantId ?: TenantManager::getTenantId();
+        $tenantId = (int) ($tenantId ?: TenantManager::getTenantId() ?: 0);
 
         $dateRange = $this->resolveDateRange($filters);
 
@@ -147,32 +159,117 @@ class DashboardAnalyticsService
     }
 
     /**
-     * Top KPI Bento (6 core metrics with comparisons)
+     * Subquery aggregating active Credit & Debit notes per invoice for a tenant.
+     */
+    private function cdnAggSubquery(int $tenantId): Builder
+    {
+        return DB::table('credit_debit_notes')
+            ->where('tenant_id', $tenantId)
+            ->where('status', '!=', 'CANCELLED')
+            ->whereNotNull('invoice_id')
+            ->groupBy('invoice_id')
+            ->selectRaw("
+                invoice_id,
+                COALESCE(SUM(CASE WHEN note_type IN ('DEBIT_NOTE', 'DEBIT') THEN total_amount ELSE 0 END), 0) AS debit_sum,
+                COALESCE(SUM(CASE WHEN note_type IN ('CREDIT_NOTE', 'CREDIT') THEN total_amount ELSE 0 END), 0) AS credit_sum
+            ");
+    }
+
+    /**
+     * Portable SQL expression for per-invoice adjusted receivable balance.
+     */
+    private function adjustedBalanceSql(): string
+    {
+        $rawAdjTotal = '(i.total_amount + COALESCE(cdn.debit_sum, 0) - COALESCE(cdn.credit_sum, 0))';
+        $clampedTotal = "(CASE WHEN {$rawAdjTotal} > 0 THEN {$rawAdjTotal} ELSE 0 END)";
+        $rawBal = "({$clampedTotal} - i.amount_received)";
+
+        return "(CASE WHEN {$rawBal} > 0 THEN ROUND({$rawBal}, 2) ELSE 0 END)";
+    }
+
+    private function isSqlite(): bool
+    {
+        return DB::connection()->getDriverName() === 'sqlite';
+    }
+
+    private function yearMonthExpr(string $col): string
+    {
+        return $this->isSqlite()
+            ? "strftime('%Y-%m', {$col})"
+            : "DATE_FORMAT({$col}, '%Y-%m')";
+    }
+
+    private function yearExpr(string $col): string
+    {
+        return $this->isSqlite()
+            ? "CAST(strftime('%Y', {$col}) AS INTEGER)"
+            : "YEAR({$col})";
+    }
+
+    private function monthExpr(string $col): string
+    {
+        return $this->isSqlite()
+            ? "CAST(strftime('%m', {$col}) AS INTEGER)"
+            : "MONTH({$col})";
+    }
+
+    private function dateOnlyExpr(string $col): string
+    {
+        return $this->isSqlite()
+            ? "date({$col})"
+            : "DATE({$col})";
+    }
+
+    private function overdueDaysExpr(string $dueCol): string
+    {
+        return $this->isSqlite()
+            ? "CAST(julianday(?) - julianday(date({$dueCol})) AS INTEGER)"
+            : "DATEDIFF(?, DATE({$dueCol}))";
+    }
+
+    /**
+     * Top KPI Bento (SQL-aggregated metrics)
      */
     public function getKpis(int $tenantId, array $dateRange, array $filters): array
     {
         $now = Carbon::now();
-        $startOfMonth = $now->copy()->startOfMonth();
-        $endOfMonth = $now->copy()->endOfMonth();
-        $startOfLastMonth = $now->copy()->subMonth()->startOfMonth();
-        $endOfLastMonth = $now->copy()->subMonth()->endOfMonth();
+        $startOfMonth = $now->copy()->startOfMonth()->toDateTimeString();
+        $endOfMonth = $now->copy()->endOfMonth()->toDateTimeString();
+        $startOfLastMonth = $now->copy()->subMonth()->startOfMonth()->toDateTimeString();
+        $endOfLastMonth = $now->copy()->subMonth()->endOfMonth()->toDateTimeString();
+        $nowDate = $now->toDateString();
 
-        // 1. Total Invoiced Sales (Filtered by Date Range if specified, and customer/product)
+        // 1. Filtered Total Invoiced Sales
         $invQuery = Invoice::where('tenant_id', $tenantId);
         $this->applyInvoiceFilters($invQuery, $dateRange, $filters);
         $totalSales = (float) $invQuery->sum('total_amount');
 
-        // All-Time Invoiced Sales baseline
-        $allTimeSales = (float) Invoice::where('tenant_id', $tenantId)->sum('total_amount');
+        // 2. Single SQL aggregate across tenant invoices for all-time sales, MoM, AR, overdue AR, paid/pending counts
+        $adjBalSql = $this->adjustedBalanceSql();
+        $dueDateSql = $this->dateOnlyExpr('i.due_date');
+        $cdnSub = $this->cdnAggSubquery($tenantId);
 
-        // 2. Current Month Sales vs Previous Month Sales (MoM growth)
-        $thisMonthSales = (float) Invoice::where('tenant_id', $tenantId)
-            ->whereBetween('invoice_date', [$startOfMonth, $endOfMonth])
-            ->sum('total_amount');
+        $invAgg = DB::table('invoices as i')
+            ->leftJoinSub($cdnSub, 'cdn', fn ($join) => $join->on('cdn.invoice_id', '=', 'i.id'))
+            ->where('i.tenant_id', $tenantId)
+            ->selectRaw("
+                COALESCE(SUM(i.total_amount), 0) AS all_time_sales,
+                COALESCE(SUM(CASE WHEN i.invoice_date BETWEEN ? AND ? THEN i.total_amount ELSE 0 END), 0) AS this_month_sales,
+                COALESCE(SUM(CASE WHEN i.invoice_date BETWEEN ? AND ? THEN i.total_amount ELSE 0 END), 0) AS last_month_sales,
+                COALESCE(SUM({$adjBalSql}), 0) AS outstanding_ar,
+                COALESCE(SUM(CASE WHEN i.due_date IS NOT NULL AND {$dueDateSql} < ? THEN {$adjBalSql} ELSE 0 END), 0) AS overdue_ar,
+                SUM(CASE WHEN {$adjBalSql} <= 0 AND (i.amount_received > 0 OR COALESCE(cdn.credit_sum, 0) > 0 OR i.status = 'PAID') THEN 1 ELSE 0 END) AS paid_invoices_count,
+                SUM(CASE WHEN {$adjBalSql} > 0 THEN 1 ELSE 0 END) AS pending_invoices_count
+            ", [$startOfMonth, $endOfMonth, $startOfLastMonth, $endOfLastMonth, $nowDate])
+            ->first();
 
-        $lastMonthSales = (float) Invoice::where('tenant_id', $tenantId)
-            ->whereBetween('invoice_date', [$startOfLastMonth, $endOfLastMonth])
-            ->sum('total_amount');
+        $allTimeSales = round((float) ($invAgg->all_time_sales ?? 0), 2);
+        $thisMonthSales = round((float) ($invAgg->this_month_sales ?? 0), 2);
+        $lastMonthSales = round((float) ($invAgg->last_month_sales ?? 0), 2);
+        $outstandingAR = round((float) ($invAgg->outstanding_ar ?? 0), 2);
+        $overdueAR = round((float) ($invAgg->overdue_ar ?? 0), 2);
+        $paidInvoicesCount = (int) ($invAgg->paid_invoices_count ?? 0);
+        $pendingInvoicesCount = (int) ($invAgg->pending_invoices_count ?? 0);
 
         $momGrowth = 0;
         if ($lastMonthSales > 0) {
@@ -181,59 +278,69 @@ class DashboardAnalyticsService
             $momGrowth = 100;
         }
 
-        // 3. Outstanding Receivables (AR)
-        $invoices = Invoice::where('tenant_id', $tenantId)
-            ->with(['creditNotes', 'debitNotes'])
-            ->get();
-        $outstandingAR = 0.00;
-        $overdueAR = 0.00;
-        $nowDate = $now->toDateString();
-        foreach ($invoices as $inv) {
-            $adjBal = $inv->adjusted_balance_due;
-            $outstandingAR += $adjBal;
-            if ($adjBal > 0.00 && $inv->due_date && $inv->due_date->toDateString() < $nowDate) {
-                $overdueAR += $adjBal;
-            }
-        }
-        $outstandingAR = round($outstandingAR, 2);
-        $overdueAR = round($overdueAR, 2);
-
-        // 4. Total Collections (Bank Receipts - Exclude internal advance offsets to prevent double-counting)
-        $rcpQuery = PaymentReceipt::where('tenant_id', $tenantId)
+        // 3. Total Collections (Filtered + All-Time in 1 conditional SQL aggregate)
+        $hasCustFilter = ! empty($filters['customer_id']) && $filters['customer_id'] !== 'all';
+        $rcpAggQuery = DB::table('payment_receipts')
+            ->where('tenant_id', $tenantId)
             ->where('payment_mode', '!=', 'ADVANCE_OFFSET');
+
         if ($dateRange['start'] && $dateRange['end']) {
-            $rcpQuery->whereBetween('receipt_date', [$dateRange['start'], $dateRange['end']]);
+            if ($hasCustFilter) {
+                $rcpAggQuery->selectRaw(
+                    'COALESCE(SUM(CASE WHEN receipt_date BETWEEN ? AND ? AND customer_id = ? THEN amount_received ELSE 0 END), 0) AS filtered_collections,
+                     COALESCE(SUM(amount_received), 0) AS all_time_collections',
+                    [$dateRange['start']->toDateTimeString(), $dateRange['end']->toDateTimeString(), (int) $filters['customer_id']]
+                );
+            } else {
+                $rcpAggQuery->selectRaw(
+                    'COALESCE(SUM(CASE WHEN receipt_date BETWEEN ? AND ? THEN amount_received ELSE 0 END), 0) AS filtered_collections,
+                     COALESCE(SUM(amount_received), 0) AS all_time_collections',
+                    [$dateRange['start']->toDateTimeString(), $dateRange['end']->toDateTimeString()]
+                );
+            }
+        } elseif ($hasCustFilter) {
+            $rcpAggQuery->selectRaw(
+                'COALESCE(SUM(CASE WHEN customer_id = ? THEN amount_received ELSE 0 END), 0) AS filtered_collections,
+                 COALESCE(SUM(amount_received), 0) AS all_time_collections',
+                [(int) $filters['customer_id']]
+            );
+        } else {
+            $rcpAggQuery->selectRaw(
+                'COALESCE(SUM(amount_received), 0) AS filtered_collections,
+                 COALESCE(SUM(amount_received), 0) AS all_time_collections'
+            );
         }
-        if (! empty($filters['customer_id']) && $filters['customer_id'] !== 'all') {
-            $rcpQuery->where('customer_id', $filters['customer_id']);
-        }
-        $totalCollections = (float) $rcpQuery->sum('amount_received');
-        $allTimeCollections = (float) PaymentReceipt::where('tenant_id', $tenantId)
-            ->where('payment_mode', '!=', 'ADVANCE_OFFSET')
-            ->sum('amount_received');
+
+        $rcpAgg = $rcpAggQuery->first();
+        $totalCollections = (float) ($rcpAgg->filtered_collections ?? 0);
+        $allTimeCollections = (float) ($rcpAgg->all_time_collections ?? 0);
         $collectionRate = $allTimeSales > 0 ? round(($allTimeCollections / $allTimeSales) * 100, 1) : 0;
 
-        // 5. Active Sales Orders / Open Commitments
+        // 4. Active Sales Orders / Open Commitments (1 query)
         $activeOrdersQuery = SalesOrder::where('tenant_id', $tenantId)
             ->whereIn('status', ['PENDING', 'CONFIRMED', 'PARTIALLY_DISPATCHED', 'IN_PRODUCTION']);
-        if (! empty($filters['customer_id']) && $filters['customer_id'] !== 'all') {
+        if ($hasCustFilter) {
             $activeOrdersQuery->where('customer_id', $filters['customer_id']);
         }
-        $activeOrdersCount = $activeOrdersQuery->count();
-        $activeOrdersValue = (float) $activeOrdersQuery->sum('total_amount');
+        $activeOrdersStats = $activeOrdersQuery->selectRaw('COUNT(*) as cnt, COALESCE(SUM(total_amount), 0) as val')->first();
+        $activeOrdersCount = (int) ($activeOrdersStats->cnt ?? 0);
+        $activeOrdersValue = (float) ($activeOrdersStats->val ?? 0);
 
-        // Open items & pending qty
-        $openOrderLines = SalesOrderItem::where('tenant_id', $tenantId)
+        // 5. Open order lines & pending qty (1 query)
+        $soLineStats = SalesOrderItem::where('tenant_id', $tenantId)
             ->whereIn('status', ['PENDING', 'PARTIAL'])
-            ->count();
-        $pendingDispatchQty = (float) SalesOrderItem::where('tenant_id', $tenantId)
-            ->whereIn('status', ['PENDING', 'PARTIAL'])
-            ->sum('balance_qty');
+            ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(balance_qty), 0) as qty')
+            ->first();
+        $openOrderLines = (int) ($soLineStats->cnt ?? 0);
+        $pendingDispatchQty = (float) ($soLineStats->qty ?? 0);
 
-        // 6. Active Leads & Pipeline
-        $leadsQuery = Lead::where('tenant_id', $tenantId)->whereNotIn('stage', ['WON', 'LOST']);
-        $activeLeadsCount = $leadsQuery->count();
-        $pipelineValue = (float) $leadsQuery->sum('estimated_value');
+        // 6. Active Leads & Pipeline + Samples in Trial
+        $leadStats = Lead::where('tenant_id', $tenantId)
+            ->whereNotIn('stage', ['WON', 'LOST'])
+            ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(estimated_value), 0) as val')
+            ->first();
+        $activeLeadsCount = (int) ($leadStats->cnt ?? 0);
+        $pipelineValue = (float) ($leadStats->val ?? 0);
         $samplesInTrial = Sample::where('tenant_id', $tenantId)
             ->whereIn('trial_status', ['Pending', 'Pending Evaluation', 'In Trial'])
             ->count();
@@ -256,37 +363,40 @@ class DashboardAnalyticsService
             'active_leads_count' => $activeLeadsCount,
             'pipeline_value' => $pipelineValue,
             'samples_in_trial_count' => $samplesInTrial,
+            'paid_invoices_count' => $paidInvoicesCount,
+            'pending_invoices_count' => $pendingInvoicesCount,
         ];
     }
 
     /**
-     * Yearly Sales Historical Trend
+     * Yearly Sales Historical Trend (SQL GROUP BY FY start year)
      */
     public function getYearlySalesTrend(int $tenantId, array $filters): array
     {
-        $invoices = Invoice::where('tenant_id', $tenantId)
+        $yrExpr = $this->yearExpr('invoice_date');
+        $moExpr = $this->monthExpr('invoice_date');
+        $fyStartExpr = "(CASE WHEN {$moExpr} >= 4 THEN {$yrExpr} ELSE ({$yrExpr} - 1) END)";
+
+        $rows = DB::table('invoices')
+            ->where('tenant_id', $tenantId)
+            ->whereNotNull('invoice_date')
             ->when(! empty($filters['customer_id']) && $filters['customer_id'] !== 'all', function ($q) use ($filters) {
-                $q->where('customer_id', $filters['customer_id']);
+                $q->where('customer_id', (int) $filters['customer_id']);
             })
-            ->get(['id', 'invoice_date', 'total_amount']);
+            ->selectRaw("{$fyStartExpr} AS fy_start_year, COALESCE(SUM(total_amount), 0) AS total_sales, COUNT(*) AS invoice_count")
+            ->groupByRaw($fyStartExpr)
+            ->get();
 
-        // Group by Indian Financial Year
         $fyGroups = [];
-        foreach ($invoices as $inv) {
-            $date = Carbon::parse($inv->invoice_date);
-            $startYear = ($date->month >= 4) ? $date->year : $date->year - 1;
+        foreach ($rows as $r) {
+            $startYear = (int) $r->fy_start_year;
             $fyKey = 'FY '.$startYear.'-'.substr((string) ($startYear + 1), 2);
-
-            if (! isset($fyGroups[$fyKey])) {
-                $fyGroups[$fyKey] = [
-                    'fy' => $fyKey,
-                    'start_year' => $startYear,
-                    'total_sales' => 0.0,
-                    'invoice_count' => 0,
-                ];
-            }
-            $fyGroups[$fyKey]['total_sales'] += (float) $inv->total_amount;
-            $fyGroups[$fyKey]['invoice_count'] += 1;
+            $fyGroups[$fyKey] = [
+                'fy' => $fyKey,
+                'start_year' => $startYear,
+                'total_sales' => (float) $r->total_sales,
+                'invoice_count' => (int) $r->invoice_count,
+            ];
         }
 
         // Ensure at least recent 3 FYs exist for visualization
@@ -304,7 +414,6 @@ class DashboardAnalyticsService
             }
         }
 
-        // Sort by start year ascending
         usort($fyGroups, fn ($a, $b) => $a['start_year'] <=> $b['start_year']);
 
         return [
@@ -315,18 +424,16 @@ class DashboardAnalyticsService
     }
 
     /**
-     * Monthly Sales Trend for the selected FY (Apr–Mar)
+     * Monthly Sales Trend for the selected FY (Apr-Mar) via SQL GROUP BY
      */
     public function getMonthlySalesTrend(int $tenantId, array $dateRange, array $filters): array
     {
         $now = Carbon::now();
-        // Determine reference year for the 12-month FY cycle
         $startYear = ($now->month >= 4) ? $now->year : $now->year - 1;
         if (! empty($filters['fy']) && preg_match('/^(\d{4})-(\d{2})$/', $filters['fy'], $m)) {
             $startYear = (int) $m[1];
         }
 
-        // Build 12 months array [Apr ... Mar]
         $months = [];
         $labels = [];
         $keys = [];
@@ -349,23 +456,25 @@ class DashboardAnalyticsService
             ];
         }
 
-        $invQuery = Invoice::where('tenant_id', $tenantId)
+        $ymExpr = $this->yearMonthExpr('invoice_date');
+        $rows = DB::table('invoices')
+            ->where('tenant_id', $tenantId)
             ->whereBetween('invoice_date', [
-                Carbon::create($startYear, 4, 1)->startOfDay(),
-                Carbon::create($startYear + 1, 3, 31)->endOfDay(),
-            ]);
+                Carbon::create($startYear, 4, 1)->startOfDay()->toDateTimeString(),
+                Carbon::create($startYear + 1, 3, 31)->endOfDay()->toDateTimeString(),
+            ])
+            ->when(! empty($filters['customer_id']) && $filters['customer_id'] !== 'all', function ($q) use ($filters) {
+                $q->where('customer_id', (int) $filters['customer_id']);
+            })
+            ->selectRaw("{$ymExpr} AS ym, COALESCE(SUM(total_amount), 0) AS total_sales, COUNT(*) AS invoice_count")
+            ->groupByRaw($ymExpr)
+            ->get();
 
-        if (! empty($filters['customer_id']) && $filters['customer_id'] !== 'all') {
-            $invQuery->where('customer_id', $filters['customer_id']);
-        }
-
-        $invoices = $invQuery->get(['id', 'invoice_date', 'total_amount']);
-
-        foreach ($invoices as $inv) {
-            $key = Carbon::parse($inv->invoice_date)->format('Y-m');
+        foreach ($rows as $row) {
+            $key = (string) $row->ym;
             if (isset($months[$key])) {
-                $months[$key]['sales'] += (float) $inv->total_amount;
-                $months[$key]['invoice_count'] += 1;
+                $months[$key]['sales'] = (float) $row->total_sales;
+                $months[$key]['invoice_count'] = (int) $row->invoice_count;
             }
         }
 
@@ -380,7 +489,7 @@ class DashboardAnalyticsService
     }
 
     /**
-     * Product-wise Monthly Sales Quantity (KG)
+     * Product-wise Monthly Sales Quantity (KG) via SQL JOIN + GROUP BY
      */
     public function getProductMonthlySalesQty(int $tenantId, array $dateRange, array $filters): array
     {
@@ -390,7 +499,6 @@ class DashboardAnalyticsService
             $startYear = (int) $m[1];
         }
 
-        // Build 12 months list
         $keys = [];
         $labels = [];
         for ($i = 0; $i < 12; $i++) {
@@ -401,41 +509,39 @@ class DashboardAnalyticsService
             $labels[] = $dt->format('M');
         }
 
-        // Query Invoice Items joined with Invoices
-        $itemsQuery = InvoiceItem::with(['invoice', 'product'])
-            ->where('tenant_id', $tenantId)
-            ->whereHas('invoice', function ($q) use ($startYear, $filters) {
-                $q->whereBetween('invoice_date', [
-                    Carbon::create($startYear, 4, 1)->startOfDay(),
-                    Carbon::create($startYear + 1, 3, 31)->endOfDay(),
-                ]);
-                if (! empty($filters['customer_id']) && $filters['customer_id'] !== 'all') {
-                    $q->where('customer_id', $filters['customer_id']);
-                }
-            });
+        $ymExpr = $this->yearMonthExpr('i.invoice_date');
+        $rows = DB::table('invoice_items as ii')
+            ->join('invoices as i', function ($join) use ($tenantId) {
+                $join->on('i.id', '=', 'ii.invoice_id')->where('i.tenant_id', '=', $tenantId);
+            })
+            ->leftJoin('products as p', 'p.id', '=', 'ii.product_id')
+            ->where('ii.tenant_id', $tenantId)
+            ->whereBetween('i.invoice_date', [
+                Carbon::create($startYear, 4, 1)->startOfDay()->toDateTimeString(),
+                Carbon::create($startYear + 1, 3, 31)->endOfDay()->toDateTimeString(),
+            ])
+            ->when(! empty($filters['customer_id']) && $filters['customer_id'] !== 'all', function ($q) use ($filters) {
+                $q->where('i.customer_id', (int) $filters['customer_id']);
+            })
+            ->when(! empty($filters['product_id']) && $filters['product_id'] !== 'all', function ($q) use ($filters) {
+                $q->where('ii.product_id', (int) $filters['product_id']);
+            })
+            ->selectRaw("COALESCE(ii.product_id, 0) AS prod_id, p.product_name, {$ymExpr} AS ym, COALESCE(SUM(ii.quantity), 0) AS total_qty")
+            ->groupByRaw("COALESCE(ii.product_id, 0), p.product_name, {$ymExpr}")
+            ->get();
 
-        if (! empty($filters['product_id']) && $filters['product_id'] !== 'all') {
-            $itemsQuery->where('product_id', $filters['product_id']);
-        }
-
-        $items = $itemsQuery->get();
-
-        // Group quantities by product and month
         $monthlyAggregates = array_fill_keys($keys, 0.0);
         $byProduct = [];
 
-        foreach ($items as $it) {
-            if (! $it->invoice) {
-                continue;
-            }
-            $mKey = Carbon::parse($it->invoice->invoice_date)->format('Y-m');
-            if (! in_array($mKey, $keys)) {
+        foreach ($rows as $row) {
+            $mKey = (string) $row->ym;
+            if (! in_array($mKey, $keys, true)) {
                 continue;
             }
 
-            $prodId = $it->product_id ?: 0;
-            $prodName = $it->product?->product_name ?? 'Other Dehydrated Items';
-            $qty = (float) $it->quantity;
+            $prodId = (int) $row->prod_id;
+            $prodName = $row->product_name ?: 'Other Dehydrated Items';
+            $qty = (float) $row->total_qty;
 
             if (! isset($byProduct[$prodId])) {
                 $byProduct[$prodId] = [
@@ -451,15 +557,13 @@ class DashboardAnalyticsService
             $monthlyAggregates[$mKey] += $qty;
         }
 
-        // Sort products by total quantity descending
         uasort($byProduct, fn ($a, $b) => $b['total_qty'] <=> $a['total_qty']);
 
-        // Format datasets for Chart.js
         $palette = ['#091315', '#D7FF53', '#3B82F6', '#10B981', '#F59E0B', '#8B5CF6'];
         $datasets = [];
         $idx = 0;
 
-        foreach ($byProduct as $pId => $pData) {
+        foreach ($byProduct as $pData) {
             $color = $palette[$idx % count($palette)];
             $datasets[] = [
                 'label' => $pData['product_name'],
@@ -471,7 +575,7 @@ class DashboardAnalyticsService
             $idx++;
             if ($idx >= 5) {
                 break;
-            } // Top 5 in multi-chart
+            }
         }
 
         return [
@@ -488,55 +592,43 @@ class DashboardAnalyticsService
     }
 
     /**
-     * Top Products by Revenue
+     * Top Products by Revenue via SQL JOIN + GROUP BY + ORDER BY
      */
     public function getTopProductsByRevenue(int $tenantId, array $dateRange, array $filters, int $limit = 5): array
     {
-        $itemsQuery = InvoiceItem::with(['invoice', 'product'])
-            ->where('tenant_id', $tenantId)
-            ->whereHas('invoice', function ($q) use ($dateRange, $filters) {
-                if ($dateRange['start'] && $dateRange['end']) {
-                    $q->whereBetween('invoice_date', [$dateRange['start'], $dateRange['end']]);
-                }
-                if (! empty($filters['customer_id']) && $filters['customer_id'] !== 'all') {
-                    $q->where('customer_id', $filters['customer_id']);
-                }
-            });
+        $rows = DB::table('invoice_items as ii')
+            ->join('invoices as i', function ($join) use ($tenantId) {
+                $join->on('i.id', '=', 'ii.invoice_id')->where('i.tenant_id', '=', $tenantId);
+            })
+            ->leftJoin('products as p', 'p.id', '=', 'ii.product_id')
+            ->where('ii.tenant_id', $tenantId)
+            ->when($dateRange['start'] && $dateRange['end'], function ($q) use ($dateRange) {
+                $q->whereBetween('i.invoice_date', [$dateRange['start']->toDateTimeString(), $dateRange['end']->toDateTimeString()]);
+            })
+            ->when(! empty($filters['customer_id']) && $filters['customer_id'] !== 'all', function ($q) use ($filters) {
+                $q->where('i.customer_id', (int) $filters['customer_id']);
+            })
+            ->selectRaw('COALESCE(ii.product_id, 0) AS prod_id, p.product_name, p.product_code, p.uom, COALESCE(SUM(ii.amount), 0) AS revenue, COALESCE(SUM(ii.quantity), 0) AS quantity')
+            ->groupByRaw('COALESCE(ii.product_id, 0), p.product_name, p.product_code, p.uom')
+            ->orderByDesc('revenue')
+            ->get();
 
-        $items = $itemsQuery->get();
-
-        $byProduct = [];
         $totalRevenueAll = 0.0;
-
-        foreach ($items as $it) {
-            $pId = $it->product_id ?: 0;
-            $pName = $it->product?->product_name ?? 'Standard Dehydrated Item';
-            $pCode = $it->product?->product_code ?? 'PRD';
-            $amt = (float) $it->amount;
-            $qty = (float) $it->quantity;
-
-            if (! isset($byProduct[$pId])) {
-                $byProduct[$pId] = [
-                    'product_id' => $pId,
-                    'product_name' => $pName,
-                    'product_code' => $pCode,
-                    'revenue' => 0.0,
-                    'quantity' => 0.0,
-                    'uom' => $it->product?->uom ?? 'KG',
-                ];
-            }
-
-            $byProduct[$pId]['revenue'] += $amt;
-            $byProduct[$pId]['quantity'] += $qty;
-            $totalRevenueAll += $amt;
+        $all = [];
+        foreach ($rows as $row) {
+            $rev = (float) $row->revenue;
+            $totalRevenueAll += $rev;
+            $all[] = [
+                'product_id' => (int) $row->prod_id,
+                'product_name' => $row->product_name ?: 'Standard Dehydrated Item',
+                'product_code' => $row->product_code ?: 'PRD',
+                'revenue' => $rev,
+                'quantity' => (float) $row->quantity,
+                'uom' => $row->uom ?: 'KG',
+            ];
         }
 
-        // Sort by revenue descending
-        usort($byProduct, fn ($a, $b) => $b['revenue'] <=> $a['revenue']);
-
-        $top = array_slice($byProduct, 0, $limit);
-
-        // Add percentage of total
+        $top = array_slice($all, 0, $limit);
         foreach ($top as &$prod) {
             $prod['share_pct'] = $totalRevenueAll > 0 ? round(($prod['revenue'] / $totalRevenueAll) * 100, 1) : 0;
         }
@@ -551,52 +643,62 @@ class DashboardAnalyticsService
     }
 
     /**
-     * Top Customers by Sales Turnover
+     * Top Customers by Sales Turnover via SQL JOIN + GROUP BY + ORDER BY
      */
     public function getTopCustomersBySales(int $tenantId, array $dateRange, array $filters, int $limit = 5): array
     {
-        $invQuery = Invoice::with('customer')
-            ->where('tenant_id', $tenantId);
+        $adjBalSql = $this->adjustedBalanceSql();
+        $cdnSub = $this->cdnAggSubquery($tenantId);
 
-        $this->applyInvoiceFilters($invQuery, $dateRange, $filters);
+        $rows = DB::table('invoices as i')
+            ->leftJoin('customers as c', 'c.id', '=', 'i.customer_id')
+            ->leftJoinSub($cdnSub, 'cdn', fn ($join) => $join->on('cdn.invoice_id', '=', 'i.id'))
+            ->where('i.tenant_id', $tenantId)
+            ->when($dateRange['start'] && $dateRange['end'], function ($q) use ($dateRange) {
+                $q->whereBetween('i.invoice_date', [$dateRange['start']->toDateTimeString(), $dateRange['end']->toDateTimeString()]);
+            })
+            ->when(! empty($filters['customer_id']) && $filters['customer_id'] !== 'all', function ($q) use ($filters) {
+                $q->where('i.customer_id', (int) $filters['customer_id']);
+            })
+            ->when(! empty($filters['product_id']) && $filters['product_id'] !== 'all', function ($q) use ($filters, $tenantId) {
+                $q->whereExists(function ($sub) use ($filters, $tenantId) {
+                    $sub->selectRaw('1')
+                        ->from('invoice_items as ii')
+                        ->whereColumn('ii.invoice_id', 'i.id')
+                        ->where('ii.tenant_id', $tenantId)
+                        ->where('ii.product_id', (int) $filters['product_id']);
+                });
+            })
+            ->selectRaw("
+                COALESCE(i.customer_id, 0) AS cust_id,
+                c.company_name,
+                c.city,
+                COALESCE(SUM(i.total_amount), 0) AS billed_amount,
+                COALESCE(SUM(i.amount_received), 0) AS received_amount,
+                COALESCE(SUM({$adjBalSql}), 0) AS balance_due,
+                COUNT(*) AS invoice_count
+            ")
+            ->groupByRaw('COALESCE(i.customer_id, 0), c.company_name, c.city')
+            ->orderByDesc('billed_amount')
+            ->get();
 
-        $invoices = $invQuery->with(['customer', 'creditNotes', 'debitNotes'])
-            ->get(['id', 'customer_id', 'total_amount', 'balance_due', 'amount_received']);
-
-        $byCustomer = [];
         $totalBilledAll = 0.0;
-
-        foreach ($invoices as $inv) {
-            $cId = $inv->customer_id ?: 0;
-            $cName = $inv->customer?->company_name ?? 'Direct Counterparty';
-            $cCity = $inv->customer?->city ?? '';
-            $billed = (float) $inv->total_amount;
-            $received = (float) $inv->amount_received;
-            $balance = (float) $inv->adjusted_balance_due;
-
-            if (! isset($byCustomer[$cId])) {
-                $byCustomer[$cId] = [
-                    'customer_id' => $cId,
-                    'customer_name' => $cName,
-                    'city' => $cCity,
-                    'billed_amount' => 0.0,
-                    'received_amount' => 0.0,
-                    'balance_due' => 0.0,
-                    'invoice_count' => 0,
-                ];
-            }
-
-            $byCustomer[$cId]['billed_amount'] += $billed;
-            $byCustomer[$cId]['received_amount'] += $received;
-            $byCustomer[$cId]['balance_due'] += $balance;
-            $byCustomer[$cId]['invoice_count'] += 1;
+        $all = [];
+        foreach ($rows as $row) {
+            $billed = (float) $row->billed_amount;
             $totalBilledAll += $billed;
+            $all[] = [
+                'customer_id' => (int) $row->cust_id,
+                'customer_name' => $row->company_name ?: 'Direct Counterparty',
+                'city' => $row->city ?: '',
+                'billed_amount' => $billed,
+                'received_amount' => (float) $row->received_amount,
+                'balance_due' => (float) $row->balance_due,
+                'invoice_count' => (int) $row->invoice_count,
+            ];
         }
 
-        usort($byCustomer, fn ($a, $b) => $b['billed_amount'] <=> $a['billed_amount']);
-
-        $top = array_slice($byCustomer, 0, $limit);
-
+        $top = array_slice($all, 0, $limit);
         foreach ($top as &$cust) {
             $cust['share_pct'] = $totalBilledAll > 0 ? round(($cust['billed_amount'] / $totalBilledAll) * 100, 1) : 0;
             $cust['recovery_pct'] = $cust['billed_amount'] > 0 ? round(($cust['received_amount'] / $cust['billed_amount']) * 100, 1) : 0;
@@ -611,7 +713,7 @@ class DashboardAnalyticsService
     }
 
     /**
-     * Collections vs Outstanding Cash Flow Health (Monthly Invoiced vs Collected vs Outstanding)
+     * Collections vs Outstanding Cash Flow Health (Monthly SQL GROUP BY)
      */
     public function getCollectionsVsOutstanding(int $tenantId, array $dateRange, array $filters): array
     {
@@ -639,42 +741,46 @@ class DashboardAnalyticsService
             ];
         }
 
-        // Invoices within this FY
-        $invoices = Invoice::where('tenant_id', $tenantId)
-            ->with('creditDebitNotes')
-            ->whereBetween('invoice_date', [
-                Carbon::create($startYear, 4, 1)->startOfDay(),
-                Carbon::create($startYear + 1, 3, 31)->endOfDay(),
-            ])
-            ->when(! empty($filters['customer_id']) && $filters['customer_id'] !== 'all', function ($q) use ($filters) {
-                $q->where('customer_id', $filters['customer_id']);
-            })
-            ->get(['id', 'invoice_date', 'total_amount', 'balance_due', 'amount_received']);
+        $fyStart = Carbon::create($startYear, 4, 1)->startOfDay()->toDateTimeString();
+        $fyEnd = Carbon::create($startYear + 1, 3, 31)->endOfDay()->toDateTimeString();
 
-        foreach ($invoices as $inv) {
-            $k = Carbon::parse($inv->invoice_date)->format('Y-m');
+        $adjBalSql = $this->adjustedBalanceSql();
+        $invYmExpr = $this->yearMonthExpr('i.invoice_date');
+        $invRows = DB::table('invoices as i')
+            ->leftJoinSub($this->cdnAggSubquery($tenantId), 'cdn', fn ($join) => $join->on('cdn.invoice_id', '=', 'i.id'))
+            ->where('i.tenant_id', $tenantId)
+            ->whereBetween('i.invoice_date', [$fyStart, $fyEnd])
+            ->when(! empty($filters['customer_id']) && $filters['customer_id'] !== 'all', function ($q) use ($filters) {
+                $q->where('i.customer_id', (int) $filters['customer_id']);
+            })
+            ->selectRaw("{$invYmExpr} AS ym, COALESCE(SUM(i.total_amount), 0) AS invoiced, COALESCE(SUM({$adjBalSql}), 0) AS outstanding")
+            ->groupByRaw($invYmExpr)
+            ->get();
+
+        foreach ($invRows as $row) {
+            $k = (string) $row->ym;
             if (isset($monthly[$k])) {
-                $monthly[$k]['invoiced'] += (float) $inv->total_amount;
-                $monthly[$k]['outstanding'] += (float) $inv->adjusted_balance_due;
+                $monthly[$k]['invoiced'] = (float) $row->invoiced;
+                $monthly[$k]['outstanding'] = (float) $row->outstanding;
             }
         }
 
-        // Payment Receipts within this FY (Real bank receipts only)
-        $receipts = PaymentReceipt::where('tenant_id', $tenantId)
+        $rcpYmExpr = $this->yearMonthExpr('receipt_date');
+        $rcpRows = DB::table('payment_receipts')
+            ->where('tenant_id', $tenantId)
             ->where('payment_mode', '!=', 'ADVANCE_OFFSET')
-            ->whereBetween('receipt_date', [
-                Carbon::create($startYear, 4, 1)->startOfDay(),
-                Carbon::create($startYear + 1, 3, 31)->endOfDay(),
-            ])
+            ->whereBetween('receipt_date', [$fyStart, $fyEnd])
             ->when(! empty($filters['customer_id']) && $filters['customer_id'] !== 'all', function ($q) use ($filters) {
-                $q->where('customer_id', $filters['customer_id']);
+                $q->where('customer_id', (int) $filters['customer_id']);
             })
-            ->get(['receipt_date', 'amount_received']);
+            ->selectRaw("{$rcpYmExpr} AS ym, COALESCE(SUM(amount_received), 0) AS collected")
+            ->groupByRaw($rcpYmExpr)
+            ->get();
 
-        foreach ($receipts as $rcp) {
-            $k = Carbon::parse($rcp->receipt_date)->format('Y-m');
+        foreach ($rcpRows as $row) {
+            $k = (string) $row->ym;
             if (isset($monthly[$k])) {
-                $monthly[$k]['collected'] += (float) $rcp->amount_received;
+                $monthly[$k]['collected'] = (float) $row->collected;
             }
         }
 
@@ -688,7 +794,7 @@ class DashboardAnalyticsService
     }
 
     /**
-     * Sales Pipeline Funnel (5 stages: RFQ, Sample Trial, Quotation, Negotiation, Won)
+     * Sales Pipeline Funnel via SQL GROUP BY stage
      */
     public function getSalesPipelineFunnel(int $tenantId): array
     {
@@ -735,29 +841,32 @@ class DashboardAnalyticsService
             ],
         ];
 
-        $leads = Lead::where('tenant_id', $tenantId)->get(['stage', 'estimated_value']);
-        $totalPipelineValue = 0.0;
-        $totalLeads = $leads->count();
+        $rows = DB::table('leads')
+            ->where('tenant_id', $tenantId)
+            ->selectRaw('stage, COUNT(*) AS cnt, COALESCE(SUM(estimated_value), 0) AS total_val')
+            ->groupBy('stage')
+            ->get();
 
-        foreach ($leads as $lead) {
-            $stg = $lead->stage ?? 'LEAD';
+        $totalPipelineValue = 0.0;
+        $totalLeads = 0;
+
+        foreach ($rows as $row) {
+            $cnt = (int) $row->cnt;
+            $val = (float) $row->total_val;
+            $totalLeads += $cnt;
+            $stg = $row->stage ?? 'LEAD';
             if (isset($stages[$stg])) {
-                $stages[$stg]['count'] += 1;
-                $stages[$stg]['value'] += (float) $lead->estimated_value;
-                $totalPipelineValue += (float) $lead->estimated_value;
+                $stages[$stg]['count'] = $cnt;
+                $stages[$stg]['value'] = $val;
+                $totalPipelineValue += $val;
             }
         }
 
-        // Calculate conversion progression
         $stagesList = array_values($stages);
         $prevCount = 0;
         foreach ($stagesList as $idx => &$s) {
             $s['share_pct'] = $totalLeads > 0 ? round(($s['count'] / $totalLeads) * 100, 1) : 0;
-            if ($idx === 0) {
-                $s['conversion_rate'] = 100;
-            } else {
-                $s['conversion_rate'] = ($prevCount > 0) ? round(($s['count'] / $prevCount) * 100, 1) : 0;
-            }
+            $s['conversion_rate'] = ($idx === 0) ? 100 : (($prevCount > 0) ? round(($s['count'] / $prevCount) * 100, 1) : 0);
             $prevCount = $s['count'];
         }
 
@@ -769,16 +878,11 @@ class DashboardAnalyticsService
     }
 
     /**
-     * Receivables Aging Analysis Buckets (Not Due, 1-15d, 16-30d, 31-60d, 60+d)
+     * Receivables Aging Analysis Buckets computed directly in SQL
      */
     public function getReceivablesAging(int $tenantId): array
     {
-        $today = Carbon::today();
-
-        $invoices = Invoice::with(['customer', 'creditNotes', 'debitNotes'])
-            ->where('tenant_id', $tenantId)
-            ->get(['id', 'invoice_number', 'customer_id', 'due_date', 'total_amount', 'balance_due', 'amount_received', 'status'])
-            ->filter(fn ($i) => $i->adjusted_balance_due > 0);
+        $todayStr = Carbon::today()->toDateString();
 
         $buckets = [
             'not_due' => [
@@ -828,31 +932,42 @@ class DashboardAnalyticsService
             ],
         ];
 
+        $adjBalSql = $this->adjustedBalanceSql();
+        $dueDateSql = $this->dateOnlyExpr('i.due_date');
+        $daysSql = $this->overdueDaysExpr('i.due_date');
+
+        $bucketExpr = "CASE
+            WHEN i.due_date IS NULL OR {$dueDateSql} >= ? THEN 'not_due'
+            WHEN ({$daysSql}) <= 15 THEN '1_15'
+            WHEN ({$daysSql}) <= 30 THEN '16_30'
+            WHEN ({$daysSql}) <= 60 THEN '31_60'
+            ELSE '60_plus'
+        END";
+
+        $agingSub = DB::table('invoices as i')
+            ->leftJoinSub($this->cdnAggSubquery($tenantId), 'cdn', fn ($join) => $join->on('cdn.invoice_id', '=', 'i.id'))
+            ->where('i.tenant_id', $tenantId)
+            ->whereRaw("{$adjBalSql} > 0")
+            ->selectRaw("{$bucketExpr} AS bucket_key, {$adjBalSql} AS adj_balance", [$todayStr, $todayStr, $todayStr, $todayStr]);
+
+        $rows = DB::query()
+            ->fromSub($agingSub, 'aging_rows')
+            ->selectRaw('bucket_key, COUNT(*) AS cnt, COALESCE(SUM(adj_balance), 0) AS amount')
+            ->groupBy('bucket_key')
+            ->get();
+
         $totalOutstanding = 0.0;
+        $totalCount = 0;
 
-        foreach ($invoices as $inv) {
-            $bal = (float) $inv->adjusted_balance_due;
-            $totalOutstanding += $bal;
-            $dueDate = $inv->due_date ? Carbon::parse($inv->due_date)->startOfDay() : $today;
-
-            if ($dueDate->gte($today)) {
-                $buckets['not_due']['count'] += 1;
-                $buckets['not_due']['amount'] += $bal;
-            } else {
-                $daysOverdue = (int) $dueDate->diffInDays($today);
-                if ($daysOverdue <= 15) {
-                    $buckets['1_15']['count'] += 1;
-                    $buckets['1_15']['amount'] += $bal;
-                } elseif ($daysOverdue <= 30) {
-                    $buckets['16_30']['count'] += 1;
-                    $buckets['16_30']['amount'] += $bal;
-                } elseif ($daysOverdue <= 60) {
-                    $buckets['31_60']['count'] += 1;
-                    $buckets['31_60']['amount'] += $bal;
-                } else {
-                    $buckets['60_plus']['count'] += 1;
-                    $buckets['60_plus']['amount'] += $bal;
-                }
+        foreach ($rows as $row) {
+            $key = (string) $row->bucket_key;
+            $amt = (float) $row->amount;
+            $cnt = (int) $row->cnt;
+            $totalOutstanding += $amt;
+            $totalCount += $cnt;
+            if (isset($buckets[$key])) {
+                $buckets[$key]['count'] = $cnt;
+                $buckets[$key]['amount'] = $amt;
             }
         }
 
@@ -864,16 +979,15 @@ class DashboardAnalyticsService
         return [
             'buckets' => $list,
             'total_outstanding' => $totalOutstanding,
-            'total_invoices_count' => $invoices->count(),
+            'total_invoices_count' => $totalCount,
         ];
     }
 
     /**
-     * Operational Orders & Shipment Fulfillment Status breakdown
+     * Operational Orders & Shipment Fulfillment Status via SQL GROUP BY status
      */
     public function getOperationalStatus(int $tenantId): array
     {
-        // Sales Orders Status
         $orderCounts = [
             'PENDING' => 0,
             'IN_PRODUCTION' => 0,
@@ -881,21 +995,28 @@ class DashboardAnalyticsService
             'COMPLETED' => 0,
         ];
 
-        $orders = SalesOrder::where('tenant_id', $tenantId)->get(['status', 'total_amount']);
-        foreach ($orders as $so) {
-            $st = strtoupper($so->status ?? 'PENDING');
-            if (in_array($st, ['PENDING', 'DRAFT', 'CREATED'])) {
-                $orderCounts['PENDING'] += 1;
-            } elseif (in_array($st, ['CONFIRMED', 'IN_PRODUCTION', 'PARTIALLY_DISPATCHED', 'PARTIAL'])) {
-                $orderCounts['IN_PRODUCTION'] += 1;
-            } elseif (in_array($st, ['READY', 'READY_FOR_DISPATCH'])) {
-                $orderCounts['READY'] += 1;
+        $totalOrders = 0;
+        $orderRows = DB::table('sales_orders')
+            ->where('tenant_id', $tenantId)
+            ->selectRaw('status, COUNT(*) AS cnt')
+            ->groupBy('status')
+            ->get();
+
+        foreach ($orderRows as $row) {
+            $cnt = (int) $row->cnt;
+            $totalOrders += $cnt;
+            $st = strtoupper($row->status ?? 'PENDING');
+            if (in_array($st, ['PENDING', 'DRAFT', 'CREATED'], true)) {
+                $orderCounts['PENDING'] += $cnt;
+            } elseif (in_array($st, ['CONFIRMED', 'IN_PRODUCTION', 'PARTIALLY_DISPATCHED', 'PARTIAL'], true)) {
+                $orderCounts['IN_PRODUCTION'] += $cnt;
+            } elseif (in_array($st, ['READY', 'READY_FOR_DISPATCH'], true)) {
+                $orderCounts['READY'] += $cnt;
             } else {
-                $orderCounts['COMPLETED'] += 1;
+                $orderCounts['COMPLETED'] += $cnt;
             }
         }
 
-        // Shipments Status
         $shipmentCounts = [
             'PENDING_DISPATCH' => 0,
             'IN_TRANSIT' => 0,
@@ -903,46 +1024,59 @@ class DashboardAnalyticsService
             'DELAYED' => 0,
         ];
 
-        $shipments = CommercialShipment::where('tenant_id', $tenantId)->get(['status']);
-        foreach ($shipments as $shp) {
-            $st = strtoupper($shp->status ?? 'PENDING');
-            if (in_array($st, ['PENDING', 'PENDING_DISPATCH', 'PLANNED'])) {
-                $shipmentCounts['PENDING_DISPATCH'] += 1;
-            } elseif (in_array($st, ['DISPATCHED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'])) {
-                $shipmentCounts['IN_TRANSIT'] += 1;
-            } elseif (in_array($st, ['DELIVERED', 'COMPLETED', 'RECEIVED'])) {
-                $shipmentCounts['DELIVERED'] += 1;
+        $totalShipments = 0;
+        $shpRows = DB::table('commercial_shipments')
+            ->where('tenant_id', $tenantId)
+            ->selectRaw('status, COUNT(*) AS cnt')
+            ->groupBy('status')
+            ->get();
+
+        foreach ($shpRows as $row) {
+            $cnt = (int) $row->cnt;
+            $totalShipments += $cnt;
+            $st = strtoupper($row->status ?? 'PENDING');
+            if (in_array($st, ['PENDING', 'PENDING_DISPATCH', 'PLANNED'], true)) {
+                $shipmentCounts['PENDING_DISPATCH'] += $cnt;
+            } elseif (in_array($st, ['DISPATCHED', 'IN_TRANSIT', 'OUT_FOR_DELIVERY'], true)) {
+                $shipmentCounts['IN_TRANSIT'] += $cnt;
+            } elseif (in_array($st, ['DELIVERED', 'COMPLETED', 'RECEIVED'], true)) {
+                $shipmentCounts['DELIVERED'] += $cnt;
             } else {
-                $shipmentCounts['DELAYED'] += 1;
+                $shipmentCounts['DELAYED'] += $cnt;
             }
         }
 
         return [
             'orders' => $orderCounts,
             'shipments' => $shipmentCounts,
-            'total_orders' => $orders->count(),
-            'total_shipments' => $shipments->count(),
+            'total_orders' => $totalOrders,
+            'total_shipments' => $totalShipments,
         ];
     }
 
     /**
-     * Populate filter dropdown options
+     * Populate filter dropdown options using SQL DISTINCT FYs
      */
     public function getFilterOptions(int $tenantId): array
     {
-        // 1. Available FYs from invoices and current date
         $now = Carbon::now();
         $currStartYear = ($now->month >= 4) ? $now->year : $now->year - 1;
         $years = [$currStartYear, $currStartYear - 1];
 
-        $invDates = Invoice::where('tenant_id', $tenantId)->pluck('invoice_date');
-        foreach ($invDates as $d) {
-            if ($d) {
-                $dt = Carbon::parse($d);
-                $sy = ($dt->month >= 4) ? $dt->year : $dt->year - 1;
-                if (! in_array($sy, $years)) {
-                    $years[] = $sy;
-                }
+        $yrExpr = $this->yearExpr('invoice_date');
+        $moExpr = $this->monthExpr('invoice_date');
+        $fyStartExpr = "(CASE WHEN {$moExpr} >= 4 THEN {$yrExpr} ELSE ({$yrExpr} - 1) END)";
+
+        $distinctFyYears = DB::table('invoices')
+            ->where('tenant_id', $tenantId)
+            ->whereNotNull('invoice_date')
+            ->selectRaw("DISTINCT {$fyStartExpr} AS fy_start_year")
+            ->pluck('fy_start_year');
+
+        foreach ($distinctFyYears as $sy) {
+            $syInt = (int) $sy;
+            if ($syInt > 0 && ! in_array($syInt, $years, true)) {
+                $years[] = $syInt;
             }
         }
         rsort($years);
@@ -956,14 +1090,12 @@ class DashboardAnalyticsService
             ];
         }
 
-        // 2. Customers
         $customers = Customer::where('tenant_id', $tenantId)
             ->orderBy('company_name')
             ->get(['id', 'company_name'])
             ->map(fn ($c) => ['id' => $c->id, 'name' => $c->company_name])
             ->toArray();
 
-        // 3. Products
         $products = Product::where('tenant_id', $tenantId)
             ->orderBy('product_name')
             ->get(['id', 'product_name'])

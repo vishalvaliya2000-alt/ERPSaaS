@@ -21,23 +21,32 @@ use App\Http\Controllers\TaskController;
 use App\Http\Controllers\TenantController;
 use App\Http\Controllers\TransporterController;
 use App\Http\Controllers\VendorController;
+use App\Services\TenantManager;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Route;
-
-Route::get('/cache-clear', function () {
-    Artisan::call('optimize:clear');
-    Artisan::call('config:cache');
-    Artisan::call('route:cache');
-    Artisan::call('view:cache');
-    Artisan::call('event:cache');
-
-    return redirect()->route('dashboard')->with('success', 'Cache cleared!');
-});
 
 // -------------------------------------------------------------
 // AUTHENTICATED ERP ROUTES (Fortify handles /login, /register, /logout, /two-factor-challenge natively)
 // -------------------------------------------------------------
 Route::middleware('auth')->group(function () {
+
+    Route::post('/cache-clear', function () {
+        $tenant = TenantManager::getTenant();
+        if (! $tenant) {
+            abort(403, 'Unauthorized: No active tenant context.');
+        }
+
+        Gate::authorize('manageSettings', $tenant);
+
+        Artisan::call('optimize:clear');
+        Artisan::call('config:cache');
+        Artisan::call('route:cache');
+        Artisan::call('view:cache');
+        Artisan::call('event:cache');
+
+        return redirect()->route('dashboard')->with('success', 'Cache cleared!');
+    })->name('cache.clear');
 
     // User Profile Security & Settings
     Route::get('/profile', [AuthController::class, 'profile'])->name('profile');
@@ -115,6 +124,7 @@ Route::middleware('auth')->group(function () {
     // 8. Commercial Transport & LR Tracking (Create with Multi-PO, LR Upload, Edit, Delete)
     Route::get('/shipments', [ShipmentController::class, 'index'])->name('shipments.index');
     Route::post('/shipments', [ShipmentController::class, 'store'])->name('shipments.store');
+    Route::get('/shipments/{id}/lr-preview', [ShipmentController::class, 'previewLr'])->name('shipments.lr-preview');
     Route::get('/shipments/{id}/live-tracking', [ShipmentController::class, 'liveTracking'])->name('shipments.live-tracking');
     Route::get('/api/transporter/tracking', [ShipmentController::class, 'trackConsignmentApi'])->name('shipments.track-api');
     Route::post('/shipments/{id}/update', [ShipmentController::class, 'update'])->name('shipments.update');
@@ -186,10 +196,16 @@ Route::middleware('auth')->group(function () {
     Route::get('/search', [SearchController::class, 'search'])->name('search');
 });
 
+// Public Tenant Branding Logo Delivery (strictly locked to logos/ image files)
+Route::get('/tenants/{tenant}/logo', [TenantController::class, 'logo'])
+    ->whereNumber('tenant')
+    ->name('tenants.logo');
+
 // Public Document Sharing Portal (No Authentication Required, Optional PIN)
 Route::get('/shared/products/{shareToken}', [ProductDocumentController::class, 'viewShared'])->name('products.documents.shared');
-Route::post('/shared/products/{shareToken}/verify', [ProductDocumentController::class, 'verifySharePassword'])->name('products.documents.shared.verify');
+Route::post('/shared/products/{shareToken}/verify', [ProductDocumentController::class, 'verifySharePassword'])
+    ->middleware('throttle:share-pin')
+    ->name('products.documents.shared.verify');
 Route::get('/shared/products/{shareToken}/download/{docId}', [ProductDocumentController::class, 'downloadSharedDocument'])->name('products.documents.shared.download');
 Route::get('/shared/products/{shareToken}/preview/{docId}', [ProductDocumentController::class, 'previewSharedDocument'])->name('products.documents.shared.preview');
 Route::get('/shared/products/{shareToken}/download-all', [ProductDocumentController::class, 'downloadSharedZip'])->name('products.documents.shared.download-all');
-

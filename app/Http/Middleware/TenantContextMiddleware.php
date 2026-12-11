@@ -6,6 +6,7 @@ use App\Models\Tenant;
 use App\Services\TenantManager;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\View;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -17,6 +18,23 @@ class TenantContextMiddleware
         $previousTenant = TenantManager::getTenant();
 
         if ($user) {
+            if (! $user->is_active && ! $request->routeIs('logout')) {
+                TenantManager::setTenant(null);
+                if (Auth::guard('web')->check()) {
+                    Auth::guard('web')->logout();
+                }
+                if ($request->hasSession()) {
+                    $request->session()->invalidate();
+                    $request->session()->regenerateToken();
+                }
+
+                try {
+                    abort(403, 'Unauthorized: Your user account has been deactivated.');
+                } finally {
+                    TenantManager::setTenant($previousTenant);
+                }
+            }
+
             $tenant = null;
             if ($user->tenant_id) {
                 // The authenticated user's tenant is the primary authority; never trust leftover state

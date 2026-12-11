@@ -6,15 +6,20 @@ use App\Models\ActivityLog;
 use App\Models\CommercialShipment;
 use App\Models\CommercialShipmentItem;
 use App\Models\FollowupTask;
+use App\Models\InvoiceItem;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderItem;
 use App\Models\Transporter;
+use App\Services\DashboardAnalyticsService;
 use App\Services\DocumentTransactionService;
+use App\Services\TenantSequenceService;
 use App\Services\TransporterTrackingService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 
 class ShipmentController extends Controller
 {
@@ -27,6 +32,8 @@ class ShipmentController extends Controller
 
     public function index()
     {
+        $this->requireTenantContext();
+
         $shipments = CommercialShipment::with([
             'salesOrder.customer',
             'items.salesOrderItem.product',
@@ -71,14 +78,19 @@ class ShipmentController extends Controller
 
     public function store(Request $request)
     {
+        $tenantId = $this->authorizePermissionAction('manage-shipments', 'Unauthorized: You do not have permission to create commercial shipments.');
+
         $targetStatus = $request->input('status', 'DISPATCHED');
         $isScheduled = ($targetStatus === 'SCHEDULED');
+
+        $lrUniqueRule = Rule::unique('commercial_shipments', 'lr_number')
+            ->where(fn ($q) => $q->where('tenant_id', $tenantId));
 
         $validated = $request->validate([
             'transporter' => $isScheduled ? 'nullable|string|max:100' : 'required|string|max:100',
             'lr_number' => $isScheduled
-                ? 'nullable|string|max:100|unique:commercial_shipments,lr_number'
-                : 'required|string|max:100|unique:commercial_shipments,lr_number',
+                ? ['nullable', 'string', 'max:100', $lrUniqueRule]
+                : ['required', 'string', 'max:100', $lrUniqueRule],
             'vehicle_number' => 'nullable|string|max:50',
             'destination' => 'nullable|string|max:255',
             'shipment_date' => 'required|date',
@@ -88,7 +100,7 @@ class ShipmentController extends Controller
             'notes' => 'nullable|string',
             'lr_document' => 'nullable|file|mimes:pdf,jpg,jpeg,png,webp|max:25600',
             'items' => 'required|array|min:1',
-            'items.*.sales_order_item_id' => 'required|exists:sales_order_items,id',
+            'items.*.sales_order_item_id' => ['required', $this->tenantExists('sales_order_items', 'id', $tenantId)],
             'items.*.quantity' => 'required|numeric|min:0.01',
         ], [
             'lr_number.unique' => "🚫 Disallowed: LR / Bilty Number ':input' is already registered for an existing commercial shipment. Each LR must be unique.",
@@ -97,7 +109,13 @@ class ShipmentController extends Controller
         DB::beginTransaction();
         try {
             $proofPath = null;
-            $shipmentNumber = 'SHP-'.date('Ymd').'-'.rand(100, 999);
+            $shipmentNumber = TenantSequenceService::nextNumber(
+                $tenantId,
+                'commercial_shipments',
+                'shipment_number',
+                'SHP-'.date('Ymd'),
+                3
+            );
             $affectedOrderIds = [];
             $totalConsignmentQty = 0;
             $firstOrderId = null;
@@ -106,16 +124,48 @@ class ShipmentController extends Controller
             $transporterName = ! empty($validated['transporter']) ? $validated['transporter'] : ($isScheduled ? 'TBD (To Be Decided)' : 'Direct Factory Handover');
             $lrNum = ! empty($validated['lr_number']) ? $validated['lr_number'] : null;
 
-            // Pre-validation of all line items
+            // Aggregate quantities per order item so duplicate rows in payload cannot overship
+            $requestedQtyByItem = [];
             foreach ($validated['items'] as $itData) {
-                $orderItem = SalesOrderItem::with('product', 'salesOrder')->findOrFail($itData['sales_order_item_id']);
-                $qty = (float) $itData['quantity'];
+                $itemId = (int) $itData['sales_order_item_id'];
+                $requestedQtyByItem[$itemId] = ($requestedQtyByItem[$itemId] ?? 0.0) + (float) $itData['quantity'];
+            }
+            $itemIds = array_keys($requestedQtyByItem);
+            sort($itemIds);
 
-                if ($qty > (float) $orderItem->balance_qty) {
+            // Lock all involved sales_order_items in ascending ID order before checking balances
+            $lockedItems = SalesOrderItem::with('product', 'salesOrder')
+                ->where('tenant_id', $tenantId)
+                ->whereIn('id', $itemIds)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get()
+                ->keyBy('id');
+
+            foreach ($itemIds as $itemId) {
+                $orderItem = $lockedItems->get($itemId);
+                if (! $orderItem) {
                     DB::rollBack();
 
-                    return back()->with('error', '🚫 Disallowed: Dispatch quantity ('.number_format($qty, 2).' KG) exceeds remaining balance ('.number_format($orderItem->balance_qty, 2)." KG) for {$orderItem->product->product_name} on PO {$orderItem->salesOrder->order_number}.");
+                    return back()->with('error', 'Selected sales order item not found in your organization.');
                 }
+
+                $qtyTotal = $requestedQtyByItem[$itemId];
+                if ($qtyTotal > ((float) $orderItem->balance_qty + 0.001)) {
+                    DB::rollBack();
+
+                    return back()->with('error', '🚫 Disallowed: Dispatch quantity ('.number_format($qtyTotal, 2).' KG) exceeds remaining balance ('.number_format($orderItem->balance_qty, 2)." KG) for {$orderItem->product->product_name} on PO {$orderItem->salesOrder->order_number}.");
+                }
+            }
+
+            // Lock affected parent SalesOrder rows cleanly in ascending ID order
+            $orderIdsToLock = $lockedItems->pluck('sales_order_id')->filter()->unique()->sort()->values()->all();
+            if (! empty($orderIdsToLock)) {
+                SalesOrder::where('tenant_id', $tenantId)
+                    ->whereIn('id', $orderIdsToLock)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get();
             }
 
             // Create Master Commercial Shipment
@@ -135,9 +185,9 @@ class ShipmentController extends Controller
                 'proof_document_url' => $proofPath,
             ]);
 
-            // Create line items and deduct from respective POs
+            // Create line items and deduct from locked order items
             foreach ($validated['items'] as $itData) {
-                $orderItem = SalesOrderItem::with('product', 'salesOrder')->findOrFail($itData['sales_order_item_id']);
+                $orderItem = $lockedItems->get((int) $itData['sales_order_item_id']);
                 $order = $orderItem->salesOrder;
                 $qty = (float) $itData['quantity'];
                 $itemVal = $qty * (float) $orderItem->rate;
@@ -156,16 +206,15 @@ class ShipmentController extends Controller
                     'total_value' => $itemVal,
                 ]);
 
-                // Deduct balance
-                $newShipped = $orderItem->shipped_qty + $qty;
-                $newBalance = max(0, $orderItem->balance_qty - $qty);
+                // Deduct balance on the locked in-memory model & persist atomically
+                $newShipped = (float) $orderItem->shipped_qty + $qty;
+                $newBalance = max(0, (float) $orderItem->balance_qty - $qty);
                 $itemStatus = $newBalance <= 0 ? 'COMPLETED' : 'PARTIAL';
 
-                $orderItem->update([
-                    'shipped_qty' => $newShipped,
-                    'balance_qty' => $newBalance,
-                    'status' => $itemStatus,
-                ]);
+                $orderItem->shipped_qty = $newShipped;
+                $orderItem->balance_qty = $newBalance;
+                $orderItem->status = $itemStatus;
+                $orderItem->save();
             }
 
             $shipment->update(['sales_order_id' => $firstOrderId]);
@@ -235,6 +284,7 @@ class ShipmentController extends Controller
             }
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             $successMsg = ($status === 'SCHEDULED')
                 ? "📅 Shipment plan {$shipment->shipment_number} scheduled for ".Carbon::parse($validated['shipment_date'])->format('d M Y').' with '.number_format($totalConsignmentQty).' KG across '.count($affectedOrderIds).' PO(s)!'
@@ -254,16 +304,22 @@ class ShipmentController extends Controller
 
     public function update(Request $request, $id)
     {
+        $tenantId = $this->authorizePermissionAction('manage-shipments', 'Unauthorized: You do not have permission to update commercial shipments.');
         $shipment = CommercialShipment::with(['salesOrder.customer'])->findOrFail($id);
+        $this->assertSameTenant($shipment, $tenantId);
         $wasScheduled = ($shipment->status === 'SCHEDULED');
         $targetStatus = $request->input('status', $shipment->status);
         $isNowDispatched = in_array($targetStatus, ['DISPATCHED', 'IN_TRANSIT']);
 
+        $lrUniqueRule = Rule::unique('commercial_shipments', 'lr_number')
+            ->where(fn ($q) => $q->where('tenant_id', $tenantId))
+            ->ignore($id);
+
         $validated = $request->validate([
             'transporter' => ($isNowDispatched && empty($shipment->transporter)) ? 'required|string|max:100' : 'nullable|string|max:100',
             'lr_number' => $isNowDispatched
-                ? 'required|string|max:100|unique:commercial_shipments,lr_number,'.$id
-                : 'nullable|string|max:100|unique:commercial_shipments,lr_number,'.$id,
+                ? ['required', 'string', 'max:100', $lrUniqueRule]
+                : ['nullable', 'string', 'max:100', $lrUniqueRule],
             'vehicle_number' => 'nullable|string|max:50',
             'destination' => 'nullable|string|max:255',
             'shipment_date' => 'required|date',
@@ -303,13 +359,22 @@ class ShipmentController extends Controller
                 );
             }
 
-            // If a scheduled shipment just got dispatched, create delivery task and log
+            // If a scheduled shipment just got dispatched, create delivery tasks & logs across all linked orders
             if ($wasScheduled && $isNowDispatched) {
-                if ($shipment->salesOrder) {
+                $ordersForDelivery = $shipment->getDistinctOrders();
+                if ($ordersForDelivery->isEmpty() && $shipment->salesOrder) {
+                    $ordersForDelivery = collect([$shipment->salesOrder]);
+                }
+
+                foreach ($ordersForDelivery as $linkedOrder) {
+                    $linkedOrder->update([
+                        'actual_dispatch_date' => $linkedOrder->actual_dispatch_date ?: Carbon::parse($validated['shipment_date']),
+                    ]);
+
                     FollowupTask::create([
-                        'customer_id' => $shipment->salesOrder->customer_id,
+                        'customer_id' => $linkedOrder->customer_id,
                         'type' => 'DELIVERY_CONFIRMATION',
-                        'reason' => "Material dispatched under LR {$shipment->lr_number} ({$shipment->transporter}) for PO {$shipment->salesOrder->order_number}",
+                        'reason' => "Material dispatched under LR {$shipment->lr_number} ({$shipment->transporter}) for PO {$linkedOrder->order_number}",
                         'priority' => 'HIGH',
                         'due_date' => Carbon::now()->addDays(3),
                         'status' => 'PENDING',
@@ -318,15 +383,16 @@ class ShipmentController extends Controller
                     ]);
 
                     ActivityLog::create([
-                        'customer_id' => $shipment->salesOrder->customer_id,
+                        'customer_id' => $linkedOrder->customer_id,
                         'activity_type' => 'SHIPMENT',
                         'title' => "Consignment Dispatched (LR: {$shipment->lr_number})",
-                        'description' => "Dispatched planned consignment {$shipment->shipment_number} under LR {$shipment->lr_number} via {$shipment->transporter} against PO {$shipment->salesOrder->order_number}.",
+                        'description' => "Dispatched planned consignment {$shipment->shipment_number} under LR {$shipment->lr_number} via {$shipment->transporter} against PO {$linkedOrder->order_number}.",
                     ]);
                 }
             }
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             $msg = ($wasScheduled && $isNowDispatched)
                 ? "🚀 Consignment {$shipment->shipment_number} has been officially DISPATCHED with LR #{$shipment->lr_number}!"
@@ -346,29 +412,66 @@ class ShipmentController extends Controller
 
     public function destroy($id)
     {
-        $shipment = CommercialShipment::with(['items.salesOrderItem.salesOrder'])->findOrFail($id);
+        $tenantId = $this->authorizeAdminAction('Unauthorized: Only organization administrators can delete commercial shipments.');
+        $shipment = CommercialShipment::findOrFail($id);
+        $this->assertSameTenant($shipment, $tenantId);
 
         DB::beginTransaction();
         try {
+            $shipment = CommercialShipment::with('items')
+                ->where('tenant_id', $tenantId)
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            $lrOrShp = $shipment->lr_number ?: $shipment->shipment_number;
+            $shipmentItemIds = $shipment->items->pluck('id')->all();
+
+            // Guard against deleting shipments linked to Tax Invoices or Invoice Line Items
+            if ($shipment->invoices()->exists() || (! empty($shipmentItemIds) && InvoiceItem::where('tenant_id', $tenantId)->whereIn('commercial_shipment_item_id', $shipmentItemIds)->exists())) {
+                DB::rollBack();
+
+                return back()->with('error', "🚫 Disallowed: Cannot delete Shipment {$lrOrShp} because tax invoice(s) have already been issued against it.");
+            }
+
             $lrNo = $shipment->lr_number;
+            $orderItemIds = $shipment->items->pluck('sales_order_item_id')->filter()->unique()->sort()->values()->all();
+            $lockedOrderItems = ! empty($orderItemIds)
+                ? SalesOrderItem::with('salesOrder')
+                    ->where('tenant_id', $tenantId)
+                    ->whereIn('id', $orderItemIds)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id')
+                : collect();
+
+            $orderIdsToLock = $lockedOrderItems->pluck('sales_order_id')->filter()->unique()->sort()->values()->all();
+            $lockedOrders = ! empty($orderIdsToLock)
+                ? SalesOrder::where('tenant_id', $tenantId)
+                    ->whereIn('id', $orderIdsToLock)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id')
+                : collect();
+
             $affectedOrders = [];
 
             // 1. RESTORE PO BALANCES
             foreach ($shipment->items as $sItem) {
-                $orderItem = $sItem->salesOrderItem;
+                $orderItem = $lockedOrderItems->get($sItem->sales_order_item_id);
                 if ($orderItem) {
                     $restoredQty = (float) $sItem->quantity;
-                    $newBalance = $orderItem->balance_qty + $restoredQty;
-                    $newShipped = max(0, $orderItem->shipped_qty - $restoredQty);
+                    $newBalance = (float) $orderItem->balance_qty + $restoredQty;
+                    $newShipped = max(0, (float) $orderItem->shipped_qty - $restoredQty);
                     $newStatus = $newShipped <= 0 ? 'PENDING' : 'PARTIAL';
 
-                    $orderItem->update([
-                        'balance_qty' => $newBalance,
-                        'shipped_qty' => $newShipped,
-                        'status' => $newStatus,
-                    ]);
+                    $orderItem->balance_qty = $newBalance;
+                    $orderItem->shipped_qty = $newShipped;
+                    $orderItem->status = $newStatus;
+                    $orderItem->save();
 
-                    $order = $orderItem->salesOrder;
+                    $order = $lockedOrders->get($orderItem->sales_order_id) ?? $orderItem->salesOrder;
                     if ($order) {
                         $affectedOrders[$order->id] = $order;
                     }
@@ -398,6 +501,7 @@ class ShipmentController extends Controller
             $shipment->delete();
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             return redirect()->route('shipments.index')->with('success', "✓ Shipment {$lrNo} has been deleted and all PO balances have been restored!");
         } catch (\Throwable $e) {
@@ -412,7 +516,9 @@ class ShipmentController extends Controller
 
     public function updateStatus(Request $request, $id)
     {
+        $tenantId = $this->authorizePermissionAction('manage-shipments', 'Unauthorized: You do not have permission to update shipment delivery status.');
         $shipment = CommercialShipment::with('salesOrder')->findOrFail($id);
+        $this->assertSameTenant($shipment, $tenantId);
         $status = $request->input('status', 'DELIVERED');
 
         $actualDeliveryDate = $shipment->actual_delivery_date;
@@ -440,24 +546,37 @@ class ShipmentController extends Controller
             ]);
 
             if ($status === 'DELIVERED') {
-                // Close delivery confirmation tasks
-                FollowupTask::where('customer_id', $shipment->salesOrder?->customer_id)
-                    ->where('status', 'PENDING')
-                    ->where(function ($q) use ($shipment) {
-                        $q->where('type', 'DELIVERY_CONFIRMATION')
-                            ->where(function ($sq) use ($shipment) {
-                                $sq->where('pending_item', 'like', "%{$shipment->lr_number}%")
-                                    ->orWhere('reason', 'like', "%{$shipment->lr_number}%");
-                            });
-                    })
-                    ->update([
-                        'status' => 'COMPLETED',
-                        'completed_at' => Carbon::now(),
-                        'outcome_notes' => "Consignment LR {$shipment->lr_number} marked delivered.",
-                    ]);
+                $customerIds = $shipment->items()
+                    ->with('salesOrderItem.salesOrder')
+                    ->get()
+                    ->map(fn ($it) => $it->salesOrderItem?->salesOrder?->customer_id)
+                    ->filter()
+                    ->push($shipment->salesOrder?->customer_id)
+                    ->filter()
+                    ->unique()
+                    ->values()
+                    ->all();
+
+                if (! empty($customerIds)) {
+                    FollowupTask::whereIn('customer_id', $customerIds)
+                        ->where('status', 'PENDING')
+                        ->where(function ($q) use ($shipment) {
+                            $q->where('type', 'DELIVERY_CONFIRMATION')
+                                ->where(function ($sq) use ($shipment) {
+                                    $sq->where('pending_item', 'like', "%{$shipment->lr_number}%")
+                                        ->orWhere('reason', 'like', "%{$shipment->lr_number}%");
+                                });
+                        })
+                        ->update([
+                            'status' => 'COMPLETED',
+                            'completed_at' => Carbon::now(),
+                            'outcome_notes' => "Consignment LR {$shipment->lr_number} marked delivered.",
+                        ]);
+                }
             }
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             if ($request->wantsJson() || $request->ajax()) {
                 return response()->json([
@@ -486,11 +605,60 @@ class ShipmentController extends Controller
     }
 
     /**
+     * Stream the uploaded LR proof document securely for the authenticated tenant.
+     */
+    public function previewLr($id)
+    {
+        $tenantId = $this->requireTenantContext();
+        $shipment = CommercialShipment::with('lrDocument')->findOrFail($id);
+        $this->assertSameTenant($shipment, $tenantId);
+        $path = $shipment->proof_document_url;
+
+        if (empty($path)) {
+            if ($shipment->lrDocument) {
+                return redirect()->route('documents.preview', $shipment->lrDocument->id);
+            }
+            abort(404, 'LR document not found.');
+        }
+
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
+            if ($shipment->lrDocument) {
+                return redirect()->route('documents.preview', $shipment->lrDocument->id);
+            }
+            abort(404, 'LR document not found in storage.');
+        }
+
+        $disk = resolveStorageDiskForFile($path);
+        if (! Storage::disk($disk)->exists($path)) {
+            if ($shipment->lrDocument) {
+                return redirect()->route('documents.preview', $shipment->lrDocument->id);
+            }
+            abort(404, 'LR document file not found in storage.');
+        }
+
+        $mime = Storage::disk($disk)->mimeType($path) ?: 'application/octet-stream';
+        $filename = basename($path);
+        $stream = Storage::disk($disk)->readStream($path);
+
+        return response()->stream(function () use ($stream) {
+            fpassthru($stream);
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }, 200, [
+            'Content-Type' => $mime,
+            'Content-Disposition' => 'inline; filename="'.addslashes($filename).'"',
+        ]);
+    }
+
+    /**
      * Get real-time live tracking data for a shipment
      */
     public function liveTracking(Request $request, $id)
     {
+        $tenantId = $this->requireTenantContext();
         $shipment = CommercialShipment::with(['salesOrder.customer', 'items.salesOrderItem.product'])->findOrFail($id);
+        $this->assertSameTenant($shipment, $tenantId);
         $data = TransporterTrackingService::fetchLiveTrackingDetails(
             $shipment->transporter,
             $shipment->lr_number,
@@ -506,11 +674,16 @@ class ShipmentController extends Controller
      */
     public function trackConsignmentApi(Request $request)
     {
+        $tenantId = $this->requireTenantContext();
         $transporter = $request->query('transporter');
         $lr = $request->query('lr');
         $shipmentId = $request->query('shipment_id');
 
-        $shipment = $shipmentId ? CommercialShipment::with(['salesOrder.customer'])->find($shipmentId) : null;
+        $shipment = null;
+        if ($shipmentId) {
+            $shipment = CommercialShipment::with(['salesOrder.customer'])->findOrFail($shipmentId);
+            $this->assertSameTenant($shipment, $tenantId);
+        }
         $data = TransporterTrackingService::fetchLiveTrackingDetails(
             $transporter,
             $lr,

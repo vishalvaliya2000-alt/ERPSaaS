@@ -205,7 +205,7 @@
     <!-- ========================================================================= -->
     <!-- 3 & 4. LIVEWIRE EXECUTIVE PULSE (TALL Stack Reactive Filters & Top KPIs) -->
     <!-- ========================================================================= -->
-    <livewire:dashboard.executive-pulse />
+    <livewire:dashboard.executive-pulse :initial-analytics="$analytics" />
 
     <!-- ========================================================================= -->
     <!-- 4. VISUAL BI ANALYTICS: ROW 1 (Monthly Performance & Yearly Growth) -->
@@ -960,7 +960,7 @@
                     <div class="flex items-center gap-1.5 shrink-0">
                         @if(!empty($shp['tracking_url']))
                         <button type="button"
-                            @click="openLiveTracking({{ $shp['shipment_id'] }}, '{{ $shp['lr_number'] }}', '{{ addslashes($shp['transporter']) }}')"
+                            @click="openLiveTracking({{ $shp['shipment_id'] }}, @js($shp['lr_number']), @js($shp['transporter']))"
                             class="px-3 py-1.5 rounded-full bg-neutral-100 hover:bg-neutral-200 border border-neutral-300/80 text-neutral-800 font-bold text-[11px] transition-colors flex items-center gap-1 shadow-2xs cursor-pointer active:scale-95"
                             title="View live shipment tracking details inside ERP">
                             <span>📍</span>
@@ -973,7 +973,7 @@
                         </button>
                         <form action="{{ route('shipments.status', $shp['shipment_id']) }}" method="POST"
                             class="inline-block"
-                            onsubmit="return confirm('Confirm LR {{ $shp['lr_number'] }} delivered to destination?');">
+                            onsubmit="return confirm(@js('Confirm LR ' . $shp['lr_number'] . ' delivered to destination?'));">
                             @csrf
                             <input type="hidden" name="status" value="DELIVERED">
                             <button type="submit"
@@ -1301,6 +1301,19 @@
             charts: {},
 
             initCharts() {
+                window.addEventListener('analytics-data-updated', (e) => {
+                    if (e.detail && e.detail.analytics) {
+                        this.analytics = e.detail.analytics;
+                        this.activePeriod = this.analytics.date_range?.period || this.activePeriod;
+                        this.selectedFy = this.analytics.date_range?.fy || this.selectedFy;
+                        this.$nextTick(() => {
+                            this.renderMonthlySalesChart();
+                            this.renderYearlySalesChart();
+                            this.renderProductQtyChart();
+                            this.renderCashFlowChart();
+                        });
+                    }
+                });
                 window.addEventListener('analytics-filter-changed', (e) => {
                     if (e.detail?.period) this.activePeriod = e.detail.period;
                     if (e.detail?.fy) this.selectedFy = e.detail.fy;

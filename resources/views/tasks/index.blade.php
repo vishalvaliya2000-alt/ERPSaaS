@@ -22,7 +22,7 @@
             </div>
 
             <button
-                @click="isQuickAddOpen = true; quickAddTab = 'task'"
+                @click="isQuickAddOpen = true; $dispatch('set-quick-add-tab', 'task')"
                 class="px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-[#f53003] hover:bg-[#c42602] shadow-xs transition-colors cursor-pointer"
             >
                 + New Follow-up Task
@@ -84,7 +84,7 @@
 
                         <button
                             type="button"
-                            @click="openCompleteModal({{ $t->id }}, '{{ addslashes($customerName) }}', '{{ addslashes($t->reason) }}')"
+                            @click="openCompleteModal({{ $t->id }}, @js($customerName), @js($t->reason))"
                             class="px-4 py-1.5 rounded-lg text-xs font-bold text-white bg-slate-900 hover:bg-slate-800 shadow-xs cursor-pointer"
                         >
                             ✓ Complete Task

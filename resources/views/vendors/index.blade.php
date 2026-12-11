@@ -87,7 +87,7 @@
                                     >
                                         Edit
                                     </button>
-                                    <form action="{{ route('vendors.destroy', $v->id) }}" method="POST" class="inline-block" onsubmit="return confirm('Delete vendor {{ $v->company_name }}?');">
+                                    <form action="{{ route('vendors.destroy', $v->id) }}" method="POST" class="inline-block" onsubmit="return confirm(@js('Delete vendor ' . $v->company_name . '?'));">
                                         @csrf
                                         <button type="submit" class="px-2.5 py-1 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer">
                                             Delete

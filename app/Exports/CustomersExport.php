@@ -8,10 +8,10 @@ use App\Models\Customer;
 use Illuminate\Support\Enumerable;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
-use Maatwebsite\Excel\Concerns\WithTitle;
 use Maatwebsite\Excel\Concerns\WithMapping;
+use Maatwebsite\Excel\Concerns\WithTitle;
 
-class CustomersExport implements FromCollection, WithHeadings, WithTitle, WithMapping
+class CustomersExport implements FromCollection, WithHeadings, WithMapping, WithTitle
 {
     public function collection(): Enumerable
     {
@@ -38,15 +38,15 @@ class CustomersExport implements FromCollection, WithHeadings, WithTitle, WithMa
     public function map(mixed $customer): array
     {
         return [
-            $customer->customer_code,
-            $customer->company_name,
-            $customer->gst_number ?? '',
-            $customer->primary_contact_person ?? '',
-            $customer->primary_phone ?? '',
-            $customer->primary_email ?? '',
-            $customer->city ?? '',
-            $customer->state ?? '',
-            $customer->payment_terms_days . ' Days',
+            sanitizeExcelCell($customer->customer_code),
+            sanitizeExcelCell($customer->company_name),
+            sanitizeExcelCell($customer->gst_number ?? ''),
+            sanitizeExcelCell($customer->primary_contact_person ?? ''),
+            sanitizeExcelCell($customer->primary_phone ?? ''),
+            sanitizeExcelCell($customer->primary_email ?? ''),
+            sanitizeExcelCell($customer->city ?? ''),
+            sanitizeExcelCell($customer->state ?? ''),
+            sanitizeExcelCell($customer->payment_terms_days.' Days'),
             (float) $customer->total_revenue,
             (float) $customer->outstanding_amount,
         ];

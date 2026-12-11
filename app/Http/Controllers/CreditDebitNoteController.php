@@ -6,10 +6,14 @@ use App\Models\CreditDebitNote;
 use App\Models\CreditDebitNoteItem;
 use App\Models\Customer;
 use App\Models\Invoice;
+use App\Models\InvoiceItem;
+use App\Services\DashboardAnalyticsService;
 use App\Services\TenantManager;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 class CreditDebitNoteController extends Controller
 {
@@ -18,10 +22,7 @@ class CreditDebitNoteController extends Controller
      */
     public function index(Request $request)
     {
-        $tenantId = TenantManager::getTenantId();
-        if (! $tenantId) {
-            abort(403, 'Unauthorized: No active tenant context.');
-        }
+        $tenantId = $this->requireTenantContext();
         $search = $request->query('q', '');
         $type = $request->query('type', 'ALL');
         $status = $request->query('status', 'ALL');
@@ -162,18 +163,22 @@ class CreditDebitNoteController extends Controller
      */
     public function store(Request $request)
     {
-        $tenantId = TenantManager::getTenantId();
+        $tenantId = $this->authorizePermissionAction('manage-invoices', 'Unauthorized: You do not have permission to issue credit or debit notes.');
         $tenant = TenantManager::getTenant();
-        if (! $tenantId || ! $tenant) {
+        if (! $tenant) {
             abort(403, 'Unauthorized: No active tenant context.');
+        }
+
+        if ($request->filled('note_number')) {
+            $request->merge(['note_number' => strtoupper(trim((string) $request->input('note_number')))]);
         }
 
         $validated = $request->validate([
             'note_type' => 'required|in:CREDIT_NOTE,DEBIT_NOTE,CREDIT,DEBIT',
-            'note_number' => 'required|string|max:50',
+            'note_number' => ['required', 'string', 'max:50', $this->tenantUnique('credit_debit_notes', 'note_number', null, $tenantId)],
             'note_date' => 'required|date',
-            'customer_id' => 'required|exists:customers,id',
-            'invoice_id' => 'nullable|exists:invoices,id',
+            'customer_id' => ['required', $this->tenantExists('customers', 'id', $tenantId)],
+            'invoice_id' => ['nullable', $this->tenantExists('invoices', 'id', $tenantId)],
             'original_invoice_number' => 'nullable|string|max:50',
             'reason' => 'required|string|max:150',
             'notes' => 'nullable|string',
@@ -184,13 +189,37 @@ class CreditDebitNoteController extends Controller
             'items.*.uom' => 'nullable|string|max:20',
             'items.*.rate' => 'required|numeric|min:0',
             'items.*.tax_rate_percent' => 'nullable|numeric|min:0',
-            'items.*.product_id' => 'nullable|exists:products,id',
-            'items.*.invoice_item_id' => 'nullable|exists:invoice_items,id',
+            'items.*.product_id' => ['nullable', $this->tenantExists('products', 'id', $tenantId)],
+            'items.*.invoice_item_id' => ['nullable', $this->tenantExists('invoice_items', 'id', $tenantId)],
         ]);
 
-        $customer = Customer::findOrFail($validated['customer_id']);
+        $customer = Customer::where('tenant_id', $tenantId)->findOrFail($validated['customer_id']);
         $invoiceId = $validated['invoice_id'] ?? null;
         $originalInvNumber = $validated['original_invoice_number'] ?? null;
+
+        if (! empty($invoiceId)) {
+            $linkedInvoice = Invoice::where('tenant_id', $tenantId)->findOrFail($invoiceId);
+            if ((int) $linkedInvoice->customer_id !== (int) $customer->id) {
+                throw ValidationException::withMessages([
+                    'invoice_id' => ['The selected invoice does not belong to the chosen customer.'],
+                ]);
+            }
+
+            foreach ($validated['items'] as $idx => $itemInput) {
+                if (! empty($itemInput['invoice_item_id'])) {
+                    $belongsToInvoice = InvoiceItem::where('tenant_id', $tenantId)
+                        ->where('invoice_id', $linkedInvoice->id)
+                        ->where('id', $itemInput['invoice_item_id'])
+                        ->exists();
+
+                    if (! $belongsToInvoice) {
+                        throw ValidationException::withMessages([
+                            "items.{$idx}.invoice_item_id" => ['The selected invoice line item does not belong to the chosen invoice.'],
+                        ]);
+                    }
+                }
+            }
+        }
 
         // Check if interstate trade
         $isInterstate = false;
@@ -320,6 +349,7 @@ class CreditDebitNoteController extends Controller
             $custLocked->recalculateOutstandingAmount();
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             if ($request->wantsJson() || $request->ajax()) {
                 return response()->json([
@@ -390,10 +420,7 @@ class CreditDebitNoteController extends Controller
      */
     public function cancel(Request $request, $id)
     {
-        $tenantId = TenantManager::getTenantId();
-        if (! $tenantId) {
-            abort(403, 'Unauthorized: No active tenant context.');
-        }
+        $tenantId = $this->authorizeAdminAction('Unauthorized: Only organization administrators can cancel credit or debit notes.');
 
         DB::beginTransaction();
         try {
@@ -435,8 +462,12 @@ class CreditDebitNoteController extends Controller
             }
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             return back()->with('success', "✓ {$note->type_label} '{$note->note_number}' has been cancelled.");
+        } catch (ModelNotFoundException $e) {
+            DB::rollBack();
+            abort(404);
         } catch (\Throwable $e) {
             DB::rollBack();
             Log::error("Failed to cancel note #{$id}: ".$e->getMessage());

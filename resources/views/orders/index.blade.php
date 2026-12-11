@@ -230,7 +230,7 @@
             @endphp
 
             <div
-                x-show="matchesFilter('{{ $statusCategory }}', '{{ $order->customer_id }}', '{{ addslashes($searchKeywords) }}')"
+                x-show="matchesFilter(@js($statusCategory), @js((string) $order->customer_id), @js($searchKeywords))"
                 x-transition:enter="transition ease-out duration-150"
                 x-transition:enter-start="opacity-0 transform scale-98"
                 x-transition:enter-end="opacity-100 transform scale-100"
@@ -510,7 +510,7 @@
 
                             @if(!$hasShipments && !$hasInvoices)
                                 <!-- No dispatches or invoices: Delete Allowed -->
-                                <form action="{{ route('orders.destroy', $order->id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete PO {{ $order->order_number }}?');">
+                                <form action="{{ route('orders.destroy', $order->id) }}" method="POST" onsubmit="return confirm(@js('Are you sure you want to delete PO ' . $order->order_number . '?'));">
                                     @csrf
                                     <button
                                         type="submit"
@@ -605,11 +605,11 @@
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div>
                             <label class="block font-bold text-slate-700 mb-1">Order Contract Date *</label>
-                            <input type="date" name="order_date" value="{{ date('Y-m-d') }}" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium" required>
+                            <input type="date" name="order_date" value="{{ old('order_date', date('Y-m-d')) }}" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium" required>
                         </div>
                         <div>
                             <label class="block font-bold text-slate-700 mb-1">Payment Terms</label>
-                            <input type="text" name="payment_terms" value="30 Days Credit" placeholder="e.g. 50% Adv, 50% Delivery" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium">
+                            <input type="text" name="payment_terms" value="{{ old('payment_terms', '30 Days Credit') }}" placeholder="e.g. 50% Adv, 50% Delivery" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium">
                         </div>
                         <div>
                             <label class="block font-bold text-slate-700 mb-1">Advance Required (₹)</label>
@@ -691,7 +691,7 @@
                     <!-- Packaging / Delivery Notes -->
                     <div>
                         <label class="block font-bold text-neutral-700 mb-1">Packaging & Delivery Specifications</label>
-                        <textarea name="notes" rows="2" placeholder="e.g. 25 KG Poly-lined Corrugated Boxes. Moisture limit < 5.0%. Dispatch in weekly partial lots." class="w-full p-2.5 border border-neutral-300 rounded-xl text-xs focus:ring-2 focus:ring-[#091315] focus:outline-hidden"></textarea>
+                        <textarea name="notes" rows="2" placeholder="e.g. 25 KG Poly-lined Corrugated Boxes. Moisture limit < 5.0%. Dispatch in weekly partial lots." class="w-full p-2.5 border border-neutral-300 rounded-xl text-xs focus:ring-2 focus:ring-[#091315] focus:outline-hidden">{{ old('notes') }}</textarea>
                     </div>
 
                     <!-- Customer PO Document Upload -->
@@ -1261,10 +1261,25 @@
             editRevisionReason: '',
             editOrder: {},
             editOrderDate: '',
+            @php
+                $oldOrderItems = collect(old('items', []))
+                    ->map(fn ($it) => [
+                        'product_id' => $it['product_id'] ?? '',
+                        'order_qty' => $it['order_qty'] ?? '',
+                        'rate' => $it['rate'] ?? '',
+                    ])
+                    ->values()
+                    ->all();
+            @endphp
             firstProductId: '{{ $products->first()?->id ?? "" }}',
             firstProductRate: {{ $products->first()?->standard_rate ?? 120 }},
-            newItems: [],
+            newItems: @js($oldOrderItems),
             editItems: [],
+            init() {
+                if (this.isNewOrderOpen && this.newItems.length === 0) {
+                    this.newItems = [{ product_id: this.firstProductId, order_qty: 5000, rate: this.firstProductRate }];
+                }
+            },
             whatsAppData: {
                 recipientName: '',
                 recipientPhone: '',
@@ -1381,8 +1396,8 @@
 
             openWhatsAppDrawer(order) {
                 const cust = order.customer || {};
-                const contactPerson = cust.contact_person || cust.company_name || 'Valued Client';
-                const phone = cust.phone || cust.mobile || '+919826011223';
+                const contactPerson = cust.primary_contact_person || cust.contact_person || cust.company_name || 'Valued Client';
+                const phone = cust.primary_phone || cust.phone || cust.mobile || '';
                 const orderNum = order.order_number;
 
                 const totalKg = order.items.reduce((sum, it) => sum + parseFloat(it.order_qty), 0);
@@ -1408,7 +1423,11 @@
             },
 
             launchWhatsApp() {
-                const phone = this.whatsAppData.recipientPhone.replace(/[^0-9]/g, '');
+                const phone = (this.whatsAppData.recipientPhone || '').replace(/[^0-9]/g, '');
+                if (!phone) {
+                    alert('No WhatsApp/phone number is saved on this customer profile.');
+                    return;
+                }
                 const target = phone.length === 10 ? '91' + phone : phone;
                 const encoded = encodeURIComponent(this.whatsAppData.message);
                 window.open(`https://wa.me/${target}?text=${encoded}`, '_blank');

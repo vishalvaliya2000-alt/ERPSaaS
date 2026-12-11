@@ -92,6 +92,50 @@
         </div>
     </div>
 
+    <!-- Production & QA Batches History Table -->
+    <div class="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
+        <div class="p-4 border-b border-slate-200 flex items-center justify-between">
+            <h3 class="font-bold text-sm text-slate-900">Production &amp; QA Batch Log</h3>
+            <span class="text-xs text-slate-500">{{ count($batches) }} batch(es)</span>
+        </div>
+        <div class="overflow-x-auto touch-scroll">
+            <table class="w-full text-left text-xs border-collapse">
+                <thead>
+                    <tr class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                        <th class="p-3.5 font-bold">Batch No.</th>
+                        <th class="p-3.5 font-bold">Date</th>
+                        <th class="p-3.5 font-bold">Product</th>
+                        <th class="p-3.5 font-bold">Raw Material Lot</th>
+                        <th class="p-3.5 font-bold text-right">Produced Qty</th>
+                        <th class="p-3.5 font-bold text-right">Moisture %</th>
+                        <th class="p-3.5 font-bold">Sensory Grade</th>
+                        <th class="p-3.5 font-bold text-center">QA Status</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                    @forelse($batches as $b)
+                        <tr class="hover:bg-slate-50 transition-colors">
+                            <td class="p-3.5 font-mono font-bold text-slate-900">{{ $b->batch_number }}</td>
+                            <td class="p-3.5 text-slate-600">{{ $b->production_date?->format('d M Y') ?? '—' }}</td>
+                            <td class="p-3.5 font-bold text-slate-900">{{ $b->product?->product_name ?? 'Product' }}</td>
+                            <td class="p-3.5 font-mono text-slate-600">{{ $b->raw_lot_number ?: '—' }}</td>
+                            <td class="p-3.5 text-right font-black text-slate-900">{{ number_format((float) $b->batch_qty) }} KG</td>
+                            <td class="p-3.5 text-right font-mono text-slate-700">{{ number_format((float) $b->moisture_percentage, 1) }}%</td>
+                            <td class="p-3.5 text-slate-600">{{ $b->sensory_grade }}</td>
+                            <td class="p-3.5 text-center">
+                                <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 uppercase">{{ str_replace('_', ' ', $b->status) }}</span>
+                            </td>
+                        </tr>
+                    @empty
+                        <tr>
+                            <td colspan="8" class="p-6 text-center text-slate-400">No production batches registered yet.</td>
+                        </tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
+
     <!-- Register Batch Modal -->
     <template x-teleport="body">
         <div x-show="isNewBatchOpen" x-cloak class="fixed inset-0 z-[100] bg-black/60 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">

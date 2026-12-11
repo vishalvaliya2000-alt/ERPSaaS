@@ -12,7 +12,9 @@ use App\Models\InvoiceItem;
 use App\Models\PaymentReceipt;
 use App\Models\Product;
 use App\Models\SalesOrder;
+use App\Services\DashboardAnalyticsService;
 use App\Services\DocumentTransactionService;
+use App\Services\TenantSequenceService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -20,6 +22,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 class InvoiceController extends Controller
 {
@@ -32,10 +35,12 @@ class InvoiceController extends Controller
 
     public function index()
     {
+        $this->requireTenantContext();
+
         $invoices = Invoice::with([
             'customer',
-            'salesOrder',
-            'commercialShipment',
+            'salesOrder.shipments.items.salesOrderItem.salesOrder',
+            'commercialShipment.items.salesOrderItem.salesOrder',
             'receipts',
             'creditDebitNotes',
             'items.product',
@@ -53,13 +58,14 @@ class InvoiceController extends Controller
         $customers = Customer::orderBy('company_name')->get();
         $products = Product::orderBy('product_name')->get();
 
-        // Open orders that have un-invoiced value remaining
-        $orders = SalesOrder::with(['customer', 'invoices', 'paymentReceipts'])
+        // Load sales orders once and reuse for both open-order dropdown and per-customer data map
+        $allOrders = SalesOrder::with(['customer', 'invoices', 'paymentReceipts'])
             ->orderByDesc('order_date')
-            ->get()
-            ->filter(function ($o) {
-                return $o->remainingInvoicableAmount() > 0;
-            });
+            ->get();
+
+        $orders = $allOrders->filter(function ($o) {
+            return $o->remainingInvoicableAmount() > 0;
+        });
 
         // Shipments that have un-invoiced balance remaining
         $shipments = CommercialShipment::with([
@@ -139,11 +145,8 @@ class InvoiceController extends Controller
             ];
         }
 
-        // Open orders formatted for customer selection (batch loaded in 1 query)
-        $allOrdersGrouped = SalesOrder::with(['invoices', 'paymentReceipts'])
-            ->orderByDesc('order_date')
-            ->get()
-            ->groupBy('customer_id');
+        // Group already-loaded sales orders by customer (no duplicate query)
+        $allOrdersGrouped = $allOrders->groupBy('customer_id');
 
         $customerOrdersData = [];
         foreach ($customers as $c) {
@@ -171,24 +174,30 @@ class InvoiceController extends Controller
 
     public function store(Request $request)
     {
+        $tenantId = $this->authorizePermissionAction('manage-invoices', 'Unauthorized: You do not have permission to generate tax invoices.');
+
         $validated = $request->validate([
-            'customer_id' => 'required|exists:customers,id',
-            'sales_order_id' => 'nullable|exists:sales_orders,id',
-            'commercial_shipment_id' => 'nullable|exists:commercial_shipments,id',
-            'invoice_number' => 'required|unique:invoices,invoice_number|max:100',
+            'customer_id' => ['required', $this->tenantExists('customers', 'id', $tenantId)],
+            'sales_order_id' => ['nullable', $this->tenantExists('sales_orders', 'id', $tenantId)],
+            'commercial_shipment_id' => ['nullable', $this->tenantExists('commercial_shipments', 'id', $tenantId)],
+            'invoice_number' => ['required', 'string', 'max:100', $this->tenantUnique('invoices', 'invoice_number', null, $tenantId)],
             'invoice_date' => 'required|date',
             'due_date' => 'nullable|date',
             'material_subtotal' => 'nullable|numeric|min:0',
             'freight_amount' => 'nullable|numeric|min:0',
-            'gst_rate' => 'nullable|numeric',
+            'other_charges' => 'nullable|numeric|min:0',
+            'gst_rate' => 'nullable|numeric|min:0|max:100',
             'notes' => 'nullable|string',
             'invoice_document' => 'nullable|file|mimes:pdf,jpg,jpeg,png,webp|max:25600',
             'advance_deduction_amount' => 'nullable|numeric|min:0',
             'selected_items' => 'nullable|array',
-            'selected_items.*.commercial_shipment_item_id' => 'required_with:selected_items|exists:commercial_shipment_items,id',
+            'selected_items.*.commercial_shipment_item_id' => ['required_with:selected_items', $this->tenantExists('commercial_shipment_items', 'id', $tenantId)],
             'selected_items.*.quantity' => 'required_with:selected_items|numeric|min:0.01',
             'selected_items.*.rate' => 'required_with:selected_items|numeric|min:0',
             'selected_items.*.amount' => 'required_with:selected_items|numeric|min:0.01',
+            'items' => 'nullable|array',
+            'items.*.product_id' => ['nullable', $this->tenantExists('products', 'id', $tenantId)],
+            'items.*.order_id' => ['nullable', $this->tenantExists('sales_orders', 'id', $tenantId)],
         ]);
 
         DB::beginTransaction();
@@ -202,18 +211,51 @@ class InvoiceController extends Controller
             // SCENARIO 1: Specific line items from Shipment LR are selected
             if (! empty($validated['selected_items']) && count($validated['selected_items']) > 0) {
                 if (! empty($validated['commercial_shipment_id'])) {
-                    $shipment = CommercialShipment::findOrFail($validated['commercial_shipment_id']);
+                    $shipment = CommercialShipment::where('tenant_id', $tenantId)
+                        ->lockForUpdate()
+                        ->findOrFail($validated['commercial_shipment_id']);
                 }
 
-                foreach ($validated['selected_items'] as $itemInput) {
-                    $sItem = CommercialShipmentItem::with('salesOrderItem.salesOrder', 'salesOrderItem.product')->findOrFail($itemInput['commercial_shipment_item_id']);
+                $sItemIds = collect($validated['selected_items'])
+                    ->pluck('commercial_shipment_item_id')
+                    ->map(fn ($v) => (int) $v)
+                    ->unique()
+                    ->sort()
+                    ->values()
+                    ->all();
+
+                $lockedSItems = CommercialShipmentItem::with('salesOrderItem.salesOrder', 'salesOrderItem.product')
+                    ->where('tenant_id', $tenantId)
+                    ->whereIn('id', $sItemIds)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                    ->keyBy('id');
+
+                $remainingByItem = [];
+                foreach ($validated['selected_items'] as $idx => $itemInput) {
+                    $sItem = $lockedSItems->get((int) $itemInput['commercial_shipment_item_id'])
+                        ?? throw ValidationException::withMessages(["selected_items.{$idx}.commercial_shipment_item_id" => ['Shipment item not found.']]);
+
+                    if ($shipment && (int) $sItem->commercial_shipment_id !== (int) $shipment->id) {
+                        throw ValidationException::withMessages([
+                            "selected_items.{$idx}.commercial_shipment_item_id" => ['The selected shipment item does not belong to the selected commercial shipment.'],
+                        ]);
+                    }
+                    if (! $sItem->salesOrderItem?->product_id) {
+                        throw ValidationException::withMessages([
+                            "selected_items.{$idx}.commercial_shipment_item_id" => ['Shipment line item is missing a valid product reference.'],
+                        ]);
+                    }
+
                     $itemQty = (float) $itemInput['quantity'];
                     $itemRate = (float) $itemInput['rate'];
                     $itemAmt = (float) $itemInput['amount'];
 
-                    // Strict balance check per line item
-                    $remAmt = $sItem->remaining_invoicable_amount;
-                    if ($itemAmt > ($remAmt + 0.01)) {
+                    // Cumulative balance check per line item under lock
+                    $remainingByItem[$sItem->id] = ($remainingByItem[$sItem->id] ?? $sItem->remaining_invoicable_amount) - $itemAmt;
+                    if ($remainingByItem[$sItem->id] < -0.01) {
+                        $remAmt = $sItem->remaining_invoicable_amount;
                         DB::rollBack();
 
                         return back()->with('error', '🚫 Disallowed: Invoiced amount ('.formatINR($itemAmt).') exceeds remaining un-invoiced amount ('.formatINR($remAmt).") for {$sItem->salesOrderItem?->product?->product_name} on PO {$sItem->salesOrderItem?->salesOrder?->order_number}.");
@@ -240,7 +282,9 @@ class InvoiceController extends Controller
                 }
 
                 if (! empty($validated['commercial_shipment_id'])) {
-                    $shipment = CommercialShipment::findOrFail($validated['commercial_shipment_id']);
+                    $shipment = CommercialShipment::where('tenant_id', $tenantId)
+                        ->lockForUpdate()
+                        ->findOrFail($validated['commercial_shipment_id']);
                     if ($materialSubtotal > $shipment->remaining_invoicable_material_amount) {
                         DB::rollBack();
 
@@ -250,12 +294,23 @@ class InvoiceController extends Controller
                 }
 
                 if (! empty($validated['sales_order_id'])) {
-                    $order = SalesOrder::findOrFail($validated['sales_order_id']);
+                    $order = SalesOrder::where('tenant_id', $tenantId)
+                        ->lockForUpdate()
+                        ->findOrFail($validated['sales_order_id']);
+                    if ((int) $order->customer_id !== (int) $validated['customer_id']) {
+                        throw ValidationException::withMessages([
+                            'sales_order_id' => ['The selected sales order does not belong to the chosen customer.'],
+                        ]);
+                    }
                     if (! $shipment && $order) {
                         // Auto-resolve shipment from sales order if dispatched
-                        $shipment = CommercialShipment::whereHas('items.salesOrderItem', function ($q) use ($order) {
-                            $q->where('sales_order_id', $order->id);
-                        })->latest('shipment_date')->first();
+                        $shipment = CommercialShipment::where('tenant_id', $tenantId)
+                            ->whereHas('items.salesOrderItem', function ($q) use ($order) {
+                                $q->where('sales_order_id', $order->id);
+                            })
+                            ->latest('shipment_date')
+                            ->lockForUpdate()
+                            ->first();
                     }
                     if ($materialSubtotal > $order->remainingInvoicableAmount()) {
                         DB::rollBack();
@@ -269,47 +324,54 @@ class InvoiceController extends Controller
                 }
             }
 
-            $freightAmount = (float) ($validated['freight_amount'] ?? 0);
-            $subtotal = $materialSubtotal + $freightAmount;
-            $gstRate = isset($validated['gst_rate']) && $validated['gst_rate'] !== null && $validated['gst_rate'] !== '' ? (float) $validated['gst_rate'] : 5.0;
-            $gstAmount = $subtotal * ($gstRate / 100);
-            $totalAmount = $subtotal + $gstAmount;
+            $materialSubtotal = round((float) $materialSubtotal, 2);
+            $freightAmount = round((float) ($validated['freight_amount'] ?? 0), 2);
+            $otherCharges = round((float) ($validated['other_charges'] ?? 0), 2);
+            $subtotal = round($materialSubtotal + $freightAmount + $otherCharges, 2);
+            $gstRate = isset($validated['gst_rate']) && $validated['gst_rate'] !== null && $validated['gst_rate'] !== ''
+                ? round((float) $validated['gst_rate'], 2)
+                : 5.00;
+            $gstAmount = round($subtotal * ($gstRate / 100), 2);
+            $totalAmount = round($subtotal + $gstAmount, 2);
 
-            $cust = Customer::findOrFail($validated['customer_id']);
+            $cust = Customer::where('tenant_id', $tenantId)
+                ->lockForUpdate()
+                ->findOrFail($validated['customer_id']);
             $invDate = Carbon::parse($validated['invoice_date']);
             $dueDate = ! empty($validated['due_date']) ? Carbon::parse($validated['due_date']) : null;
 
             $linkedPosString = ! empty($linkedPoList) ? implode(', ', $linkedPoList) : null;
 
-            // Check linked sales orders for unadjusted advance payments
-            $linkedOrders = collect();
+            // Lock all linked sales orders before computing / deducting unadjusted advances
+            $orderIdsToLock = collect();
             if ($order) {
-                $linkedOrders->push($order);
+                $orderIdsToLock->push($order->id);
             }
             if ($request->has('items') && is_array($request->input('items'))) {
-                $orderIds = collect($request->input('items'))->pluck('order_id')->filter()->unique();
-                foreach ($orderIds as $oid) {
-                    $so = SalesOrder::find($oid);
-                    if ($so) {
-                        if (! $firstOrderId) {
-                            $firstOrderId = $so->id;
-                        }
-                        if (! in_array($so->order_number, $linkedPoList)) {
-                            $linkedPoList[] = $so->order_number;
-                        }
-                        if (! $linkedOrders->contains('id', $so->id)) {
-                            $linkedOrders->push($so);
-                        }
-                    }
-                }
+                $orderIdsToLock = $orderIdsToLock->merge(collect($request->input('items'))->pluck('order_id')->filter());
             }
             if ($shipment) {
-                foreach ($shipment->getDistinctOrders() as $so) {
-                    if (! $linkedOrders->contains('id', $so->id)) {
-                        $linkedOrders->push($so);
-                    }
+                $orderIdsToLock = $orderIdsToLock->merge($shipment->getDistinctOrders()->pluck('id'));
+            }
+            $uniqueOrderIds = $orderIdsToLock->map(fn ($v) => (int) $v)->unique()->sort()->values()->all();
+
+            $linkedOrders = ! empty($uniqueOrderIds)
+                ? SalesOrder::where('tenant_id', $tenantId)
+                    ->whereIn('id', $uniqueOrderIds)
+                    ->orderBy('id')
+                    ->lockForUpdate()
+                    ->get()
+                : collect();
+
+            foreach ($linkedOrders as $so) {
+                if (! $firstOrderId) {
+                    $firstOrderId = $so->id;
+                }
+                if (! in_array($so->order_number, $linkedPoList)) {
+                    $linkedPoList[] = $so->order_number;
                 }
             }
+            $linkedPosString = ! empty($linkedPoList) ? implode(', ', $linkedPoList) : null;
 
             $totalAvailableAdvance = $linkedOrders->sum(fn ($so) => $so->unadjustedAdvanceAmount());
 
@@ -320,7 +382,8 @@ class InvoiceController extends Controller
                 $advanceApplied = min($totalAmount, (float) $totalAvailableAdvance);
             }
 
-            $balanceDue = max(0, $totalAmount - $advanceApplied);
+            $advanceApplied = round((float) $advanceApplied, 2);
+            $balanceDue = max(0.0, round($totalAmount - $advanceApplied, 2));
             $invStatus = $balanceDue <= 0 ? 'PAID' : ($advanceApplied > 0 ? 'PART_PAID' : 'ISSUED');
 
             if (! $dueDate) {
@@ -352,7 +415,9 @@ class InvoiceController extends Controller
                 'due_date' => $dueDate,
                 'material_subtotal' => $materialSubtotal,
                 'freight_amount' => $freightAmount,
+                'other_charges' => $otherCharges,
                 'subtotal' => $subtotal,
+                'gst_rate' => $gstRate,
                 'gst_amount' => $gstAmount,
                 'total_amount' => $totalAmount,
                 'amount_received' => $advanceApplied,
@@ -368,9 +433,17 @@ class InvoiceController extends Controller
                     $unadj = $so->unadjustedAdvanceAmount();
                     if ($unadj > 0 && $remToApply > 0) {
                         $portion = min($unadj, $remToApply);
+                        $adjNumber = TenantSequenceService::nextNumber(
+                            $tenantId,
+                            'payment_receipts',
+                            'receipt_number',
+                            'ADJ-'.$invDate->format('Ymd'),
+                            3
+                        );
+
                         PaymentReceipt::create([
                             'tenant_id' => $invoice->tenant_id,
-                            'receipt_number' => 'ADJ-'.date('Ymd').'-'.rand(100, 999),
+                            'receipt_number' => $adjNumber,
                             'invoice_id' => $invoice->id,
                             'sales_order_id' => $so->id,
                             'receipt_type' => 'PO_ADVANCE',
@@ -390,12 +463,15 @@ class InvoiceController extends Controller
             if (! empty($validated['selected_items'])) {
                 foreach ($validated['selected_items'] as $itemInput) {
                     $sItem = CommercialShipmentItem::with('salesOrderItem')->findOrFail($itemInput['commercial_shipment_item_id']);
+                    if (! $sItem->salesOrderItem?->product_id) {
+                        throw new \RuntimeException("Shipment item #{$sItem->id} is missing a product reference.");
+                    }
                     InvoiceItem::create([
                         'invoice_id' => $invoice->id,
                         'commercial_shipment_item_id' => $sItem->id,
                         'sales_order_item_id' => $sItem->sales_order_item_id,
                         'sales_order_id' => $sItem->salesOrderItem?->sales_order_id,
-                        'product_id' => $sItem->salesOrderItem?->product_id ?? 1,
+                        'product_id' => $sItem->salesOrderItem->product_id,
                         'quantity' => (float) $itemInput['quantity'],
                         'rate' => (float) $itemInput['rate'],
                         'amount' => (float) $itemInput['amount'],
@@ -463,6 +539,7 @@ class InvoiceController extends Controller
             $this->documentService->generateAndStoreInvoicePdf($invoice);
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             $successMsg = "✓ Tax Invoice {$invoice->invoice_number} created for ".formatINR($totalAmount);
             if ($advanceApplied > 0) {
@@ -471,6 +548,9 @@ class InvoiceController extends Controller
             $successMsg .= ' linked to '.($linkedPosString ?: 'PO').'!';
 
             return redirect()->route('invoices.index')->with('success', $successMsg);
+        } catch (ValidationException $e) {
+            DB::rollBack();
+            throw $e;
         } catch (\Throwable $e) {
             DB::rollBack();
             Log::error('Invoice generation failed: '.$e->getMessage(), [
@@ -484,7 +564,9 @@ class InvoiceController extends Controller
 
     public function update(Request $request, $id)
     {
+        $tenantId = $this->authorizePermissionAction('manage-invoices', 'Unauthorized: You do not have permission to update invoices.');
         $invoice = Invoice::with(['receipts', 'customer'])->findOrFail($id);
+        $this->assertSameTenant($invoice, $tenantId);
 
         // RULE: Cannot edit if any payment has been received
         if ($invoice->amount_received > 0 || $invoice->receipts()->count() > 0 || in_array($invoice->status, ['PAID', 'PART_PAID'])) {
@@ -492,29 +574,63 @@ class InvoiceController extends Controller
         }
 
         $validated = $request->validate([
-            'invoice_number' => 'required|max:100|unique:invoices,invoice_number,'.$id,
+            'invoice_number' => ['required', 'string', 'max:100', $this->tenantUnique('invoices', 'invoice_number', $invoice->id, $tenantId)],
             'invoice_date' => 'required|date',
             'due_date' => 'nullable|date',
             'material_subtotal' => 'required|numeric|min:0.01',
             'freight_amount' => 'nullable|numeric|min:0',
-            'gst_rate' => 'nullable|numeric',
+            'other_charges' => 'nullable|numeric|min:0',
+            'gst_rate' => 'nullable|numeric|min:0|max:100',
             'notes' => 'nullable|string',
         ]);
 
         DB::beginTransaction();
         try {
-            $materialSubtotal = (float) $validated['material_subtotal'];
-            $freightAmount = (float) ($validated['freight_amount'] ?? 0);
-            $subtotal = $materialSubtotal + $freightAmount;
+            $invoice = Invoice::with(['receipts', 'customer', 'salesOrder', 'commercialShipment', 'items.product'])
+                ->where('tenant_id', $tenantId)
+                ->lockForUpdate()
+                ->findOrFail($id);
 
-            $gstRate = isset($validated['gst_rate']) && $validated['gst_rate'] !== null && $validated['gst_rate'] !== '' ? (float) $validated['gst_rate'] : 5.0;
-            $gstAmount = $subtotal * ($gstRate / 100);
-            $newTotalAmount = $subtotal + $gstAmount;
+            if ($invoice->amount_received > 0 || $invoice->receipts()->exists() || in_array($invoice->status, ['PAID', 'PART_PAID'])) {
+                DB::rollBack();
+
+                return back()->with('error', "🚫 Disallowed: Invoice {$invoice->invoice_number} cannot be edited after payment receipts have been recorded.");
+            }
+
+            $materialSubtotal = round((float) $validated['material_subtotal'], 2);
+            $freightAmount = round((float) ($validated['freight_amount'] ?? 0), 2);
+            $otherCharges = round((float) ($validated['other_charges'] ?? 0), 2);
+            $subtotal = round($materialSubtotal + $freightAmount + $otherCharges, 2);
+
+            $gstRate = isset($validated['gst_rate']) && $validated['gst_rate'] !== null && $validated['gst_rate'] !== ''
+                ? round((float) $validated['gst_rate'], 2)
+                : (float) ($invoice->gst_rate ?? 5.00);
+            $gstAmount = round($subtotal * ($gstRate / 100), 2);
+            $newTotalAmount = round($subtotal + $gstAmount, 2);
+
+            if ($invoice->sales_order_id) {
+                $lockedOrder = SalesOrder::where('tenant_id', $tenantId)
+                    ->where('id', $invoice->sales_order_id)
+                    ->lockForUpdate()
+                    ->first();
+                if ($lockedOrder) {
+                    $oldMat = (float) ($invoice->material_subtotal > 0 ? $invoice->material_subtotal : $invoice->subtotal);
+                    $deltaMat = round($materialSubtotal - $oldMat, 2);
+                    if ($deltaMat > 0 && $deltaMat > $lockedOrder->remainingInvoicableAmount()) {
+                        DB::rollBack();
+
+                        return back()->with('error', '🚫 Disallowed: Updated material subtotal ('.formatINR($materialSubtotal).") exceeds remaining un-invoiced balance on PO {$lockedOrder->order_number}.");
+                    }
+                }
+            }
 
             $oldTotalAmount = (float) $invoice->total_amount;
-            $difference = $newTotalAmount - $oldTotalAmount;
+            $difference = round($newTotalAmount - $oldTotalAmount, 2);
 
-            $cust = $invoice->customer;
+            $cust = Customer::where('tenant_id', $tenantId)
+                ->where('id', $invoice->customer_id)
+                ->lockForUpdate()
+                ->firstOrFail();
 
             $invoice->update([
                 'invoice_number' => $validated['invoice_number'],
@@ -522,7 +638,9 @@ class InvoiceController extends Controller
                 'due_date' => ! empty($validated['due_date']) ? Carbon::parse($validated['due_date']) : $invoice->due_date,
                 'material_subtotal' => $materialSubtotal,
                 'freight_amount' => $freightAmount,
+                'other_charges' => $otherCharges,
                 'subtotal' => $subtotal,
+                'gst_rate' => $gstRate,
                 'gst_amount' => $gstAmount,
                 'total_amount' => $newTotalAmount,
                 'balance_due' => $newTotalAmount,
@@ -533,11 +651,13 @@ class InvoiceController extends Controller
             if ($difference > 0) {
                 $cust->increment('total_revenue', $difference);
             } elseif ($difference < 0) {
-                $cust->decrement('total_revenue', abs($difference));
+                $cust->decrement('total_revenue', min(abs($difference), (float) $cust->total_revenue));
             }
 
             $invoice->syncAdjustedBalances();
             $cust->recalculateOutstandingAmount();
+
+            $this->documentService->generateAndStoreInvoicePdf($invoice->fresh(['customer', 'salesOrder', 'commercialShipment', 'items.product', 'tenant']));
 
             ActivityLog::create([
                 'customer_id' => $cust->id,
@@ -547,6 +667,7 @@ class InvoiceController extends Controller
             ]);
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             return redirect()->route('invoices.index')->with('success', "✓ Tax Invoice {$invoice->invoice_number} updated successfully!");
         } catch (\Throwable $e) {
@@ -562,18 +683,37 @@ class InvoiceController extends Controller
 
     public function destroy($id)
     {
-        $invoice = Invoice::with(['receipts', 'customer'])->findOrFail($id);
-
-        // RULE: Cannot delete if any payment has been received
-        if ($invoice->amount_received > 0 || $invoice->receipts()->count() > 0 || in_array($invoice->status, ['PAID', 'PART_PAID'])) {
-            return back()->with('error', "🚫 Disallowed: Invoice {$invoice->invoice_number} has already received payment settlements (".formatINR($invoice->amount_received).'). It cannot be deleted.');
-        }
+        $tenantId = $this->authorizeAdminAction('Unauthorized: Only organization administrators can delete invoices.');
+        $invoice = Invoice::findOrFail($id);
+        $this->assertSameTenant($invoice, $tenantId);
 
         DB::beginTransaction();
         try {
+            $invoice = Invoice::with(['receipts', 'customer'])
+                ->where('tenant_id', $tenantId)
+                ->lockForUpdate()
+                ->findOrFail($id);
+
+            // RULE 1: Cannot delete if any payment has been received
+            if ($invoice->amount_received > 0 || $invoice->receipts()->exists() || in_array($invoice->status, ['PAID', 'PART_PAID'])) {
+                DB::rollBack();
+
+                return back()->with('error', "🚫 Disallowed: Invoice {$invoice->invoice_number} has already received payment settlements (".formatINR($invoice->amount_received).'). It cannot be deleted.');
+            }
+
+            // RULE 2: Cannot delete if Credit or Debit Notes reference this invoice
+            if ($invoice->creditDebitNotes()->exists()) {
+                DB::rollBack();
+
+                return back()->with('error', "🚫 Disallowed: Invoice {$invoice->invoice_number} has linked Credit/Debit Note(s). Cancel or retain notes instead of deleting the invoice.");
+            }
+
             $invNo = $invoice->invoice_number;
             $amt = (float) $invoice->total_amount;
-            $cust = $invoice->customer;
+            $cust = Customer::where('tenant_id', $tenantId)
+                ->where('id', $invoice->customer_id)
+                ->lockForUpdate()
+                ->first();
 
             $invoice->delete();
 
@@ -593,6 +733,7 @@ class InvoiceController extends Controller
             }
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             return redirect()->route('invoices.index')->with('success', "✓ Invoice {$invNo} has been deleted and customer ledger adjusted.");
         } catch (\Throwable $e) {
@@ -607,8 +748,10 @@ class InvoiceController extends Controller
 
     public function storeReceipt(Request $request)
     {
+        $tenantId = $this->authorizePermissionAction('manage-invoices', 'Unauthorized: You do not have permission to record payment receipts.');
+
         $validated = $request->validate([
-            'invoice_id' => 'required|exists:invoices,id',
+            'invoice_id' => ['required', $this->tenantExists('invoices', 'id', $tenantId)],
             'receipt_date' => 'required|date',
             'amount_received' => 'required|numeric|min:0.01',
             'payment_mode' => 'required|string',
@@ -630,7 +773,13 @@ class InvoiceController extends Controller
                 return back()->with('error', '🚫 Disallowed: Receipt amount ('.formatINR($amt).') exceeds the invoice balance due ('.formatINR($adjBalance).") on {$inv->invoice_number}.");
             }
 
-            $receiptNumber = 'RCP-'.date('Ymd').'-'.rand(100, 999);
+            $receiptNumber = TenantSequenceService::nextNumber(
+                (int) $inv->tenant_id,
+                'payment_receipts',
+                'receipt_number',
+                'RCP-'.date('Ymd'),
+                3
+            );
 
             $receipt = PaymentReceipt::create([
                 'tenant_id' => $inv->tenant_id,
@@ -680,6 +829,7 @@ class InvoiceController extends Controller
             ]);
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             return redirect()->route('invoices.index')->with('success', '✓ Payment of '.formatINR($amt)." recorded against {$inv->invoice_number}!");
         } catch (ModelNotFoundException $e) {
@@ -701,7 +851,9 @@ class InvoiceController extends Controller
      */
     public function downloadPdf($id)
     {
+        $tenantId = $this->requireTenantContext();
         $invoice = Invoice::with(['customer', 'salesOrder', 'commercialShipment', 'items.product', 'invoiceDocument.activeVersion'])->findOrFail($id);
+        $this->assertSameTenant($invoice, $tenantId);
 
         $activeFilePath = $invoice->invoiceDocument?->activeVersion?->file_path;
         if ($activeFilePath) {

@@ -155,7 +155,7 @@
                 $searchHaystack = strtolower("{$s->lr_number} {$s->shipment_number} {$s->customer_names} {$s->transporter} {$s->destination} " . $orders->pluck('order_number')->implode(' ') . ' ' . $s->items->map(fn($it) => $it->salesOrderItem?->product?->product_name)->implode(' '));
             @endphp
             <div
-                x-show="matchesFilter('{{ $s->status }}', '{{ addslashes($searchHaystack) }}')"
+                x-show="matchesFilter(@js($s->status), @js($searchHaystack))"
                 class="bg-white rounded-3xl border border-slate-200 shadow-xs hover:shadow-lg transition-all duration-200 flex flex-col justify-between overflow-hidden group hover:border-slate-300"
             >
                 <!-- Card Top: Carrier & Status -->
@@ -222,14 +222,14 @@
                                     <a href="{{ route('documents.download', $lrDoc->id) }}" class="font-bold text-purple-700 hover:underline hover:text-purple-950">Download</a>
                                 </div>
                             @elseif($s->proof_document_url)
-                                <a href="/storage/{{ $s->proof_document_url }}" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-50 text-purple-900 border border-purple-200 text-[10px] font-mono font-bold hover:bg-purple-100 shadow-2xs">
+                                <a href="{{ route('shipments.lr-preview', $s->id) }}" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-50 text-purple-900 border border-purple-200 text-[10px] font-mono font-bold hover:bg-purple-100 shadow-2xs">
                                     <span>📎 View LR</span>
                                 </a>
                             @endif
                             @if($s->tracking_url)
                                 <button
                                     type="button"
-                                    onclick="openLiveTracking({{ $s->id }}, '{{ $s->lr_number }}', '{{ addslashes($s->transporter) }}')"
+                                    onclick="openLiveTracking({{ $s->id }}, @js($s->lr_number), @js($s->transporter))"
                                     class="inline-flex items-center gap-1 px-3 py-1.5 rounded-full text-[11px] font-black bg-[#091315] hover:bg-neutral-800 text-[#D7FF53] shadow-xs transition-transform active:scale-95 cursor-pointer"
                                     title="Open live radar tracking inside ERP"
                                 >
@@ -349,7 +349,7 @@
                             ✏️ Edit
                         </button>
 
-                        <form action="{{ route('shipments.destroy', $s->id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete shipment {{ $s->lr_number ?: $s->shipment_number }}? This will automatically restore dispatched quantities back to the PO.');">
+                        <form action="{{ route('shipments.destroy', $s->id) }}" method="POST" onsubmit="return confirm(@js('Are you sure you want to delete shipment ' . ($s->lr_number ?: $s->shipment_number) . '? This will automatically restore dispatched quantities back to the PO.'));">
                             @csrf
                             <button
                                 type="submit"
@@ -393,7 +393,7 @@
                             $searchHaystack = strtolower("{$s->lr_number} {$s->shipment_number} {$s->customer_names} {$s->transporter} {$s->destination} " . $orders->pluck('order_number')->implode(' ') . ' ' . $s->items->map(fn($it) => $it->salesOrderItem?->product?->product_name)->implode(' '));
                         @endphp
                         <tr
-                            x-show="matchesFilter('{{ $s->status }}', '{{ addslashes($searchHaystack) }}')"
+                            x-show="matchesFilter(@js($s->status), @js($searchHaystack))"
                             class="hover:bg-slate-50/70 transition-colors"
                         >
                             <!-- 1. Consignment & Carrier -->
@@ -416,12 +416,12 @@
                                                 <a href="{{ route('documents.download', $lrDoc->id) }}" class="font-bold hover:underline">Download</a>
                                             </span>
                                         @elseif($s->proof_document_url)
-                                            <a href="/storage/{{ $s->proof_document_url }}" target="_blank" class="text-[10px] text-purple-700 font-mono underline">LR File</a>
+                                            <a href="{{ route('shipments.lr-preview', $s->id) }}" target="_blank" class="text-[10px] text-purple-700 font-mono underline">LR File</a>
                                         @endif
                                         @if($s->tracking_url)
                                             <button
                                                 type="button"
-                                                onclick="openLiveTracking({{ $s->id }}, '{{ $s->lr_number }}', '{{ addslashes($s->transporter) }}')"
+                                                onclick="openLiveTracking({{ $s->id }}, @js($s->lr_number), @js($s->transporter))"
                                                 class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-extrabold bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 shadow-2xs cursor-pointer transition-colors"
                                                 title="Track live carrier scans"
                                             >
@@ -559,7 +559,7 @@
                                             ✏️
                                         </button>
 
-                                        <form action="{{ route('shipments.destroy', $s->id) }}" method="POST" onsubmit="return confirm('Delete shipment {{ $s->lr_number ?: $s->shipment_number }} and restore PO balances?');">
+                                        <form action="{{ route('shipments.destroy', $s->id) }}" method="POST" onsubmit="return confirm(@js('Delete shipment ' . ($s->lr_number ?: $s->shipment_number) . ' and restore PO balances?'));">
                                             @csrf
                                             <button
                                                 type="submit"
@@ -1081,8 +1081,8 @@
                         accept=".pdf,image/*"
                         class="w-full text-xs text-neutral-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-[#091315] file:text-white hover:file:bg-neutral-800 cursor-pointer"
                     >
-                    <div x-show="editShipment.proof_document_url" class="pt-1.5">
-                        <a :href="'/storage/' + editShipment.proof_document_url" target="_blank" class="text-neutral-900 font-bold text-[11px] underline">
+                    <div x-show="editShipment.proof_document_url || editShipment.lr_url" class="pt-1.5">
+                        <a :href="editShipment.lr_url || ('/shipments/' + editShipment.id + '/lr-preview')" target="_blank" class="text-neutral-900 font-bold text-[11px] underline">
                             Current Uploaded LR Copy →
                         </a>
                     </div>

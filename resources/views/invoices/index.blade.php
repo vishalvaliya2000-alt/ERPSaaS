@@ -188,7 +188,7 @@
                 $searchHaystack = strtolower("{$inv->invoice_number} {$inv->customer->company_name} {$inv->display_po_numbers} " . ($effectiveShipment?->lr_number ?? ''));
             @endphp
             <div
-                x-show="matchesFilter('{{ $inv->is_settled ? 'SETTLED' : $inv->status }}', {{ $rel['isOverdue'] && ! $inv->is_settled ? 'true' : 'false' }}, '{{ addslashes($searchHaystack) }}')"
+                x-show="matchesFilter(@js($inv->is_settled ? 'SETTLED' : $inv->status), {{ $rel['isOverdue'] && ! $inv->is_settled ? 'true' : 'false' }}, @js($searchHaystack))"
                 class="bg-white rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] hover:shadow-md transition-all duration-200 flex flex-col justify-between overflow-hidden group"
             >
                 <!-- Card Header: Invoice No + Status Pill -->
@@ -272,7 +272,7 @@
                                     </span>
                                     <button
                                         type="button"
-                                        onclick="openLiveTracking({{ $effectiveShipment->id }}, '{{ $effectiveShipment->lr_number }}', '{{ addslashes($effectiveShipment->transporter) }}')"
+                                        onclick="openLiveTracking({{ $effectiveShipment->id }}, @js($effectiveShipment->lr_number), @js($effectiveShipment->transporter))"
                                         class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-[#091315] text-[#D7FF53] hover:bg-neutral-800 shadow-2xs transition-colors cursor-pointer"
                                         title="Track live carrier radar"
                                     >
@@ -398,7 +398,7 @@
                                 ✏️ Edit
                             </button>
 
-                            <form action="{{ route('invoices.destroy', $inv->id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete Invoice {{ $inv->invoice_number }}? This will deduct {{ formatINR($inv->total_amount) }} from customer ledger.');">
+                            <form action="{{ route('invoices.destroy', $inv->id) }}" method="POST" onsubmit="return confirm(@js('Are you sure you want to delete Invoice ' . $inv->invoice_number . '? This will deduct ' . formatINR($inv->total_amount) . ' from customer ledger.'));">
                                 @csrf
                                 <button
                                     type="submit"
@@ -455,7 +455,7 @@
                             $searchHaystack = strtolower("{$inv->invoice_number} {$inv->customer->company_name} {$inv->display_po_numbers} " . ($effectiveShipment?->lr_number ?? ''));
                         @endphp
                         <tr
-                            x-show="matchesFilter('{{ $inv->is_settled ? 'SETTLED' : $inv->status }}', {{ $rel['isOverdue'] && ! $inv->is_settled ? 'true' : 'false' }}, '{{ addslashes($searchHaystack) }}')"
+                            x-show="matchesFilter(@js($inv->is_settled ? 'SETTLED' : $inv->status), {{ $rel['isOverdue'] && ! $inv->is_settled ? 'true' : 'false' }}, @js($searchHaystack))"
                             class="hover:bg-[#F5F6F8]/70 transition-colors"
                         >
                             <!-- 1. Invoice No. -->
@@ -510,7 +510,7 @@
                                         </span>
                                         <button
                                             type="button"
-                                            onclick="openLiveTracking({{ $effectiveShipment->id }}, '{{ $effectiveShipment->lr_number }}', '{{ addslashes($effectiveShipment->transporter) }}')"
+                                            onclick="openLiveTracking({{ $effectiveShipment->id }}, @js($effectiveShipment->lr_number), @js($effectiveShipment->transporter))"
                                             class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-[#091315] text-[#D7FF53] hover:bg-neutral-800 shadow-2xs cursor-pointer transition-colors"
                                             title="Track carrier live"
                                         >
@@ -614,7 +614,7 @@
                                             ✏️
                                         </button>
 
-                                        <form action="{{ route('invoices.destroy', $inv->id) }}" method="POST" onsubmit="return confirm('Delete Invoice {{ $inv->invoice_number }}?');">
+                                        <form action="{{ route('invoices.destroy', $inv->id) }}" method="POST" onsubmit="return confirm(@js('Delete Invoice ' . $inv->invoice_number . '?'));">
                                             @csrf
                                             <button
                                                 type="submit"
@@ -936,11 +936,11 @@
                                     <label class="block font-bold text-slate-700 text-xs">Freight (₹)</label>
                                     <span class="text-[10px] font-bold px-1.5 py-0.2 rounded" :class="freightMode === 'PAID' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'" x-text="'LR: ' + freightMode"></span>
                                 </div>
-                                <input type="number" step="1" min="0" name="freight_amount" x-model="freightAmount" placeholder="0" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white font-bold text-xs">
+                                <input type="number" step="0.01" min="0" name="freight_amount" x-model="freightAmount" placeholder="0" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white font-bold text-xs">
                             </div>
                             <div>
                                 <label class="block font-bold text-slate-700 mb-1">Other / Insurance (₹)</label>
-                                <input type="number" step="1" min="0" name="other_charges" x-model="otherCharges" placeholder="0" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white font-bold text-xs">
+                                <input type="number" step="0.01" min="0" name="other_charges" x-model="otherCharges" placeholder="0" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white font-bold text-xs">
                             </div>
                         </div>
                     </div>
@@ -965,7 +965,7 @@
                         </div>
                         <div class="flex items-center justify-between pt-2 border-t border-slate-800 text-white font-black">
                             <span class="text-xs uppercase tracking-wider text-amber-300">Total Invoice Amount:</span>
-                            <span class="text-base text-amber-400 font-mono" x-text="'₹' + getTotalAmount().toLocaleString('en-IN', {maximumFractionDigits: 0})"></span>
+                            <span class="text-base text-amber-400 font-mono" x-text="'₹' + getTotalAmount().toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})"></span>
                         </div>
                         <!-- PO Advance Manual Adjustment Section -->
                         <div x-show="getAvailableAdvance() > 0" class="pt-3 border-t border-slate-800/80 space-y-2.5">
@@ -1017,7 +1017,7 @@
                                         <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold font-mono">₹</span>
                                         <input
                                             type="number"
-                                            step="1"
+                                            step="0.01"
                                             min="0"
                                             :max="Math.min(getTotalAmount(), getAvailableAdvance())"
                                             x-model="manualAdvanceAmount"
@@ -1152,8 +1152,8 @@
 
                     <div class="grid grid-cols-2 gap-3">
                         <div>
-                            <label class="block font-bold text-neutral-700 mb-1">Subtotal / Taxable Base (₹) *</label>
-                            <input type="number" step="0.5" name="subtotal_amount" x-model="editSubtotal" class="w-full px-3 py-2 border border-neutral-200 rounded-xl font-bold focus:ring-2 focus:ring-[#091315] focus:outline-hidden" required>
+                            <label class="block font-bold text-neutral-700 mb-1">Material Subtotal (₹) *</label>
+                            <input type="number" step="0.01" min="0.01" name="material_subtotal" x-model="editSubtotal" class="w-full px-3 py-2 border border-neutral-200 rounded-xl font-bold focus:ring-2 focus:ring-[#091315] focus:outline-hidden" required>
                         </div>
                         <div>
                             <label class="block font-bold text-neutral-700 mb-1">GST Tax Rate</label>
@@ -1169,11 +1169,11 @@
                     <div class="grid grid-cols-2 gap-3">
                         <div>
                             <label class="block font-bold text-neutral-700 mb-1">Freight (₹)</label>
-                            <input type="number" step="0.5" name="freight_amount" x-model="editFreight" class="w-full px-3 py-2 border border-neutral-200 rounded-xl font-bold focus:ring-2 focus:ring-[#091315] focus:outline-hidden">
+                            <input type="number" step="0.01" min="0" name="freight_amount" x-model="editFreight" class="w-full px-3 py-2 border border-neutral-200 rounded-xl font-bold focus:ring-2 focus:ring-[#091315] focus:outline-hidden">
                         </div>
                         <div>
                             <label class="block font-bold text-neutral-700 mb-1">Other Charges (₹)</label>
-                            <input type="number" step="0.5" name="other_charges" x-model="editOtherCharges" class="w-full px-3 py-2 border border-neutral-200 rounded-xl font-bold focus:ring-2 focus:ring-[#091315] focus:outline-hidden">
+                            <input type="number" step="0.01" min="0" name="other_charges" x-model="editOtherCharges" class="w-full px-3 py-2 border border-neutral-200 rounded-xl font-bold focus:ring-2 focus:ring-[#091315] focus:outline-hidden">
                         </div>
                     </div>
 
@@ -1190,7 +1190,7 @@
                         </div>
                         <div class="flex items-center justify-between pt-2 border-t border-neutral-800 text-white font-black">
                             <span class="text-xs uppercase tracking-wider text-[#D7FF53]">Updated Total Invoice Value:</span>
-                            <span class="text-base text-[#D7FF53] font-mono" x-text="'₹' + getEditTotalAmount().toLocaleString('en-IN', {maximumFractionDigits: 0})"></span>
+                            <span class="text-base text-[#D7FF53] font-mono" x-text="'₹' + getEditTotalAmount().toLocaleString('en-IN', {minimumFractionDigits: 2, maximumFractionDigits: 2})"></span>
                         </div>
                     </div>
 
@@ -1290,7 +1290,8 @@
                                 </div>
                                 <input
                                     type="number"
-                                    step="1"
+                                    step="0.01"
+                                    min="0.01"
                                     name="amount_received"
                                     :max="currentBalance"
                                     x-model="receiptAmount"
@@ -1403,11 +1404,6 @@
                     window.dispatchEvent(new CustomEvent('set-receipt-invoice', {
                         detail: { invoiceId: invoiceId, balance: balance }
                     }));
-                    const select = document.querySelector('select[name="invoice_id"]');
-                    if (select && invoiceId) {
-                        select.value = invoiceId;
-                        select.dispatchEvent(new Event('change'));
-                    }
                 });
             },
 
@@ -1418,8 +1414,8 @@
                 this.editDueDate = formatInputDate(invoice.due_date_formatted || invoice.due_date) || '{{ date("Y-m-d") }}';
                 this.editSubtotal = invoice.material_subtotal > 0 ? invoice.material_subtotal : invoice.subtotal;
                 this.editFreight = invoice.freight_amount || 0;
-                this.editOtherCharges = 0;
-                this.editGstRate = gstRate || 5.0;
+                this.editOtherCharges = parseFloat(invoice.other_charges || 0);
+                this.editGstRate = (invoice.gst_rate !== undefined && invoice.gst_rate !== null) ? parseFloat(invoice.gst_rate) : (gstRate || 5.0);
                 this.isEditModalOpen = true;
             }
         }
@@ -1850,6 +1846,10 @@
                         this.currentBalance = parseFloat(e.detail.balance || 0);
                         this.receiptAmount = '';
                         this.$nextTick(() => {
+                            const selectElem = document.querySelector('select[name="invoice_id"]');
+                            if (selectElem) {
+                                selectElem.value = this.selectedInvoiceId;
+                            }
                             this.updateBreakdown();
                         });
                     }

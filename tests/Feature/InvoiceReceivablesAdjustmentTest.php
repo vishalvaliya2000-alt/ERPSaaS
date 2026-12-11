@@ -439,8 +439,9 @@ test('tenant isolation ensures notes and receipts cannot cross tenants', functio
         'payment_mode' => 'UPI',
     ]);
 
-    // Should fail with 404
-    $rcpResp->assertStatus(404);
+    // Should fail tenant-scoped validation identically to a non-existent invoice ID (no cross-tenant oracle)
+    $rcpResp->assertSessionHasErrors('invoice_id');
+    expect(PaymentReceipt::withoutGlobalScopes()->where('invoice_id', $invoiceA->id)->count())->toBe(0);
 });
 
 test('concurrency row locking prevents simultaneous payment over-settlement on innoDB', function () {

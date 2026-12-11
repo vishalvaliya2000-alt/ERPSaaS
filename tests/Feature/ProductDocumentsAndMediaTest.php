@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
+    Storage::fake('local');
     Storage::fake('public');
 
     $this->tenant = Tenant::first() ?? Tenant::create([
@@ -87,8 +88,10 @@ test('user can upload multiple photos and first photo becomes primary', function
     expect($photos[1]->is_primary)->toBeFalse();
     expect($photos[0]->file_name)->toBe('cut_inspection_1.jpg');
 
-    Storage::disk('public')->assertExists($photos[0]->file_path);
-    Storage::disk('public')->assertExists($photos[1]->file_path);
+    Storage::disk('local')->assertExists($photos[0]->file_path);
+    Storage::disk('local')->assertExists($photos[1]->file_path);
+    Storage::disk('public')->assertMissing($photos[0]->file_path);
+    Storage::disk('public')->assertMissing($photos[1]->file_path);
 });
 
 test('user can set another photo as primary and reorder photos', function () {
@@ -153,7 +156,8 @@ test('user can upload technical documents with COA, spec, validity, and versioni
     expect($doc->is_expired)->toBeFalse();
     expect($doc->notes)->toBe('Tested for Salmonella and E. coli negative');
 
-    Storage::disk('public')->assertExists($doc->file_path);
+    Storage::disk('local')->assertExists($doc->file_path);
+    Storage::disk('public')->assertMissing($doc->file_path);
 });
 
 test('uploading a new latest document demotes existing latest of same type', function () {
@@ -245,12 +249,12 @@ test('public customer share portal requires password if protected and allows vie
         'product_id' => $this->product->id,
         'document_type' => ProductDocument::TYPE_COA,
         'file_name' => 'Verified_COA.pdf',
-        'file_path' => 'product_documents/' . $this->product->id . '/test.pdf',
+        'file_path' => 'product_documents/'.$this->product->id.'/test.pdf',
         'file_size' => 1024,
         'mime_type' => 'application/pdf',
         'is_latest' => true,
     ]);
-    Storage::disk('public')->put($doc->file_path, 'dummy content');
+    Storage::disk('local')->put($doc->file_path, 'dummy content');
 
     $share = ProductDocumentShare::create([
         'tenant_id' => $this->tenant->id,

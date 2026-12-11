@@ -2,14 +2,17 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
-use App\Models\FollowupTask;
-use App\Models\Customer;
-use App\Models\Lead;
-use App\Models\Sample;
-use App\Models\Invoice;
 use App\Models\ActivityLog;
+use App\Models\Customer;
+use App\Models\FollowupTask;
+use App\Models\Invoice;
+use App\Models\Lead;
+use App\Models\SalesOrder;
+use App\Models\Sample;
+use App\Services\DashboardAnalyticsService;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -17,6 +20,8 @@ class TaskController extends Controller
 {
     public function index(Request $request)
     {
+        $this->requireTenantContext();
+
         $status = $request->query('status', 'PENDING');
         $priority = $request->query('priority', 'ALL');
 
@@ -37,10 +42,12 @@ class TaskController extends Controller
 
     public function store(Request $request)
     {
+        $tenantId = $this->authorizeEffectiveRoles(['SALES', 'DISPATCH', 'ACCOUNTS'], 'Unauthorized: Viewers cannot create follow-up tasks.');
+
         $validated = $request->validate([
             'customer_name' => 'nullable|string',
-            'customer_id' => 'nullable|integer',
-            'lead_id' => 'nullable|integer',
+            'customer_id' => ['nullable', 'integer', $this->tenantExists('customers', 'id', $tenantId)],
+            'lead_id' => ['nullable', 'integer', $this->tenantExists('leads', 'id', $tenantId)],
             'reason' => 'required|string',
             'next_action' => 'required|string',
             'priority' => 'nullable|string',
@@ -51,7 +58,7 @@ class TaskController extends Controller
         DB::beginTransaction();
         try {
             $custId = $validated['customer_id'] ?? null;
-            if (!$custId && !empty($validated['customer_name'])) {
+            if (! $custId && ! empty($validated['customer_name'])) {
                 $found = Customer::where('company_name', 'like', "%{$validated['customer_name']}%")->first();
                 if ($found) {
                     $custId = $found->id;
@@ -74,37 +81,52 @@ class TaskController extends Controller
                     'customer_id' => $custId,
                     'activity_type' => 'NOTE',
                     'title' => "Task Scheduled: {$task->next_action}",
-                    'description' => "Reason: {$task->reason} | Due: " . $task->due_date->format('d M Y'),
+                    'description' => "Reason: {$task->reason} | Due: ".$task->due_date->format('d M Y'),
                 ]);
             }
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             if ($request->wantsJson()) {
                 return response()->json(['success' => true, 'task' => $task]);
             }
 
             return back()->with('success', 'Follow-up task scheduled successfully!');
+        } catch (ModelNotFoundException $e) {
+            DB::rollBack();
+            abort(404);
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to create task: ' . $e->getMessage(), [
+            Log::error('Failed to create task: '.$e->getMessage(), [
                 'exception' => $e,
                 'request' => $request->all(),
             ]);
             if ($request->wantsJson()) {
-                return response()->json(['success' => false, 'message' => 'Failed to schedule task: ' . $e->getMessage()], 500);
+                return response()->json(['success' => false, 'message' => 'Failed to schedule task: '.$e->getMessage()], 500);
             }
-            return back()->withInput()->with('error', 'Failed to schedule task: ' . $e->getMessage());
+
+            return back()->withInput()->with('error', 'Failed to schedule task: '.$e->getMessage());
         }
     }
 
     public function complete(Request $request, $id)
     {
-        $outcome = $request->input('outcome_notes', 'Action completed');
+        $tenantId = $this->authorizeEffectiveRoles(['SALES', 'DISPATCH', 'ACCOUNTS'], 'Unauthorized: Viewers cannot complete follow-up tasks.');
+
+        $validated = $request->validate([
+            'outcome_notes' => 'nullable|string',
+            'needs_next_action' => 'nullable|boolean',
+            'next_action' => 'nullable|string|max:500',
+            'next_due_date' => 'nullable|date',
+            'priority' => 'nullable|in:URGENT,HIGH,MEDIUM,LOW',
+        ]);
+
+        $outcome = $validated['outcome_notes'] ?? 'Action completed';
         $needsNext = $request->boolean('needs_next_action', true);
-        $nextAction = $request->input('next_action');
-        $nextDueDate = $request->input('next_due_date');
-        $priority = $request->input('priority', 'HIGH');
+        $nextAction = $validated['next_action'] ?? null;
+        $nextDueDate = $validated['next_due_date'] ?? null;
+        $priority = $validated['priority'] ?? 'HIGH';
         $nextDue = $nextDueDate ? Carbon::parse($nextDueDate) : Carbon::now()->addDays(3);
 
         $customerId = null;
@@ -112,7 +134,7 @@ class TaskController extends Controller
         $taskType = 'SALES_FOLLOWUP';
         $entityType = null;
         $entityId = null;
-        $titleDesc = "Follow-up Action Completed";
+        $titleDesc = 'Follow-up Action Completed';
 
         DB::beginTransaction();
         try {
@@ -157,7 +179,7 @@ class TaskController extends Controller
                 $taskType = 'SAMPLE_TRIAL';
                 $entityType = 'SAMPLE';
                 $entityId = $sample->id;
-                $titleDesc = "Sample evaluation follow-up";
+                $titleDesc = 'Sample evaluation follow-up';
 
                 FollowupTask::where('related_entity_type', 'SAMPLE')
                     ->where('related_entity_id', $sample->id)
@@ -169,30 +191,29 @@ class TaskController extends Controller
                     ]);
             } else {
                 $cleanId = is_string($id) && str_starts_with($id, 'task-') ? (int) substr($id, 5) : (int) $id;
-                $task = FollowupTask::with(['customer', 'lead'])->find($cleanId);
+                $task = FollowupTask::with(['customer', 'lead'])->where('tenant_id', $tenantId)->findOrFail($cleanId);
+                $this->assertSameTenant($task, $tenantId);
 
-                if ($task) {
-                    $customerId = $task->customer_id;
-                    $leadId = $task->lead_id;
-                    $taskType = $task->type;
-                    $entityType = $task->related_entity_type;
-                    $entityId = $task->related_entity_id;
-                    $titleDesc = $task->next_action ?: $task->reason;
+                $customerId = $task->customer_id;
+                $leadId = $task->lead_id;
+                $taskType = $task->type;
+                $entityType = $task->related_entity_type;
+                $entityId = $task->related_entity_id;
+                $titleDesc = $task->next_action ?: $task->reason;
 
-                    $task->update([
-                        'status' => 'COMPLETED',
-                        'outcome_notes' => $outcome,
-                        'completed_at' => Carbon::now(),
-                    ]);
+                $task->update([
+                    'status' => 'COMPLETED',
+                    'outcome_notes' => $outcome,
+                    'completed_at' => Carbon::now(),
+                ]);
 
-                    // If this is a Sales Order task and outcome remarks indicate client will update / dispatch as per requirement,
-                    // update the Sales Order notes so subsequent daily crons won't recreate the same follow-up!
-                    if ($task->related_entity_type === 'SALES_ORDER' && $task->related_entity_id) {
-                        $so = \App\Models\SalesOrder::find($task->related_entity_id);
-                        if ($so) {
-                            $existingNotes = $so->notes ? ($so->notes . ' | ') : '';
-                            $so->update(['notes' => $existingNotes . $outcome]);
-                        }
+                // If this is a Sales Order task and outcome remarks indicate client will update / dispatch as per requirement,
+                // update the Sales Order notes so subsequent daily crons won't recreate the same follow-up!
+                if ($task->related_entity_type === 'SALES_ORDER' && $task->related_entity_id) {
+                    $so = SalesOrder::where('tenant_id', $tenantId)->find($task->related_entity_id);
+                    if ($so) {
+                        $existingNotes = $so->notes ? ($so->notes.' | ') : '';
+                        $so->update(['notes' => $existingNotes.$outcome]);
                     }
                 }
             }
@@ -227,28 +248,33 @@ class TaskController extends Controller
                         'customer_id' => $customerId,
                         'activity_type' => 'NOTE',
                         'title' => "Next Action Scheduled: {$nextAction}",
-                        'description' => "Due on " . $nextDue->format('d M Y'),
+                        'description' => 'Due on '.$nextDue->format('d M Y'),
                     ]);
                 }
             }
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             if ($request->wantsJson()) {
                 return response()->json(['success' => true]);
             }
 
             return back()->with('success', 'Action completed and next timeline step updated successfully!');
+        } catch (ModelNotFoundException $e) {
+            DB::rollBack();
+            abort(404);
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to complete task #{$id}: " . $e->getMessage(), [
+            Log::error("Failed to complete task #{$id}: ".$e->getMessage(), [
                 'exception' => $e,
                 'request' => $request->all(),
             ]);
             if ($request->wantsJson()) {
-                return response()->json(['success' => false, 'message' => 'Failed to complete task: ' . $e->getMessage()], 500);
+                return response()->json(['success' => false, 'message' => 'Failed to complete task: '.$e->getMessage()], 500);
             }
-            return back()->with('error', 'Failed to complete task: ' . $e->getMessage());
+
+            return back()->with('error', 'Failed to complete task: '.$e->getMessage());
         }
     }
 }

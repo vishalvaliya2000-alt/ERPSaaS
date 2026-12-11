@@ -4,14 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\BusinessDocument;
 use App\Models\CommercialShipment;
-use App\Models\Customer;
 use App\Models\DocumentVersion;
 use App\Models\Invoice;
-use App\Models\Product;
 use App\Models\SalesOrder;
-use App\Models\SalesOrderItem;
 use App\Services\DocumentParserService;
-use App\Services\TenantManager;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +29,8 @@ class DocumentController extends Controller
      */
     public function index(Request $request)
     {
+        $this->requireTenantContext();
+
         return redirect()->route('dashboard');
     }
 
@@ -41,12 +39,16 @@ class DocumentController extends Controller
      */
     public function parse(Request $request)
     {
+        $tenantId = $this->authorizePermissionAction(
+            ['manage-orders', 'manage-shipments', 'manage-invoices', 'manage-customers'],
+            'Unauthorized: Viewers cannot upload or parse commercial documents.'
+        );
+
         $request->validate([
             'file' => 'required|file|mimes:pdf,jpg,jpeg,png,webp,xlsx,xls,csv|max:20480',
             'document_type' => 'nullable|string|in:PO,INVOICE,LR',
         ]);
 
-        $tenantId = TenantManager::getTenantId();
         $parsed = $this->parser->parse(
             $request->file('file'),
             $request->input('document_type'),
@@ -64,12 +66,15 @@ class DocumentController extends Controller
      */
     public function store(Request $request)
     {
-        $tenantId = TenantManager::getTenantId();
+        $tenantId = $this->authorizePermissionAction(
+            ['manage-orders', 'manage-shipments', 'manage-invoices', 'manage-customers'],
+            'Unauthorized: Your role cannot store commercial documents.'
+        );
 
         $validated = $request->validate([
             'document_type' => 'required|string|in:PO,INVOICE,LR,OTHER',
             'document_number' => 'required|string|max:100',
-            'customer_id' => 'required|exists:customers,id',
+            'customer_id' => ['required', $this->tenantExists('customers', 'id', $tenantId)],
             'document_date' => 'required|date',
             'due_date' => 'nullable|date',
             'total_amount' => 'required|numeric|min:0',
@@ -79,15 +84,23 @@ class DocumentController extends Controller
             'delivery_location' => 'nullable|string|max:255',
             'notes' => 'nullable|string',
             'status' => 'nullable|string|max:40',
-            'sales_order_id' => 'nullable|exists:sales_orders,id',
-            'commercial_shipment_id' => 'nullable|exists:commercial_shipments,id',
-            'invoice_id' => 'nullable|exists:invoices,id',
+            'sales_order_id' => ['nullable', $this->tenantExists('sales_orders', 'id', $tenantId)],
+            'commercial_shipment_id' => ['nullable', $this->tenantExists('commercial_shipments', 'id', $tenantId)],
+            'invoice_id' => ['nullable', $this->tenantExists('invoices', 'id', $tenantId)],
             'file' => 'required|file|mimes:pdf,jpg,jpeg,png,webp,xlsx,xls,csv|max:25600',
             'items' => 'nullable|array',
-            'items.*.product_id' => 'nullable|exists:products,id',
+            'items.*.product_id' => ['nullable', $this->tenantExists('products', 'id', $tenantId)],
             'items.*.quantity' => 'nullable|numeric|min:0.01',
             'items.*.rate' => 'nullable|numeric|min:0.01',
         ]);
+
+        $requiredTypePermission = match ($validated['document_type']) {
+            'PO' => 'manage-orders',
+            'LR' => 'manage-shipments',
+            'INVOICE' => 'manage-invoices',
+            default => ['manage-orders', 'manage-shipments', 'manage-invoices', 'manage-customers'],
+        };
+        $this->authorizePermissionAction($requiredTypePermission, 'Unauthorized: Your role cannot upload '.$validated['document_type'].' documents.');
 
         DB::beginTransaction();
         try {
@@ -95,8 +108,8 @@ class DocumentController extends Controller
             $originalName = $file->getClientOriginalName();
             $ext = $file->getClientOriginalExtension();
             $safeDocNum = Str::slug($validated['document_number'], '_');
-            $storageFilename = "doc_{$tenantId}_{$validated['document_type']}_{$safeDocNum}_" . time() . '.' . $ext;
-            
+            $storageFilename = "doc_{$tenantId}_{$validated['document_type']}_{$safeDocNum}_".time().'.'.$ext;
+
             // Store file securely
             $disk = appStorageDisk();
             $storedPath = $file->storeAs("documents/{$tenantId}", $storageFilename, $disk);
@@ -107,7 +120,7 @@ class DocumentController extends Controller
                 'document_type' => $validated['document_type'],
                 'document_number' => strtoupper(trim($validated['document_number'])),
                 'document_date' => Carbon::parse($validated['document_date']),
-                'due_date' => !empty($validated['due_date']) ? Carbon::parse($validated['due_date']) : null,
+                'due_date' => ! empty($validated['due_date']) ? Carbon::parse($validated['due_date']) : null,
                 'customer_id' => $validated['customer_id'],
                 'sales_order_id' => $validated['sales_order_id'] ?? null,
                 'commercial_shipment_id' => $validated['commercial_shipment_id'] ?? null,
@@ -144,7 +157,7 @@ class DocumentController extends Controller
             // 3. Smart Link (No Creation)
             // For PO: Optionally link SalesOrder
             if ($validated['document_type'] === 'PO') {
-                if (!empty($validated['sales_order_id'])) {
+                if (! empty($validated['sales_order_id'])) {
                     // Link existing Sales Order
                     $so = SalesOrder::find($validated['sales_order_id']);
                     if ($so && empty($so->po_number)) {
@@ -158,7 +171,7 @@ class DocumentController extends Controller
 
             // For Invoice: Optionally sync with Invoices table
             if ($validated['document_type'] === 'INVOICE') {
-                if (!empty($validated['invoice_id'])) {
+                if (! empty($validated['invoice_id'])) {
                     // Already linked
                 } else {
                     // Check if invoice exists by number
@@ -174,7 +187,7 @@ class DocumentController extends Controller
 
             // For LR: Optionally sync with CommercialShipment
             if ($validated['document_type'] === 'LR') {
-                if (!empty($validated['commercial_shipment_id'])) {
+                if (! empty($validated['commercial_shipment_id'])) {
                     $shipment = CommercialShipment::find($validated['commercial_shipment_id']);
                     if ($shipment && empty($shipment->proof_document_url)) {
                         $shipment->update(['proof_document_url' => $storedPath]);
@@ -196,17 +209,18 @@ class DocumentController extends Controller
 
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to save document: ' . $e->getMessage(), [
+            Log::error('Failed to save document: '.$e->getMessage(), [
                 'exception' => $e,
                 'request' => $request->except(['file']),
             ]);
             if ($request->wantsJson()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Failed to save document: ' . $e->getMessage(),
+                    'message' => 'Failed to save document: '.$e->getMessage(),
                 ], 500);
             }
-            return back()->with('error', 'Failed to save document: ' . $e->getMessage())->withInput();
+
+            return back()->with('error', 'Failed to save document: '.$e->getMessage())->withInput();
         }
     }
 
@@ -215,7 +229,7 @@ class DocumentController extends Controller
      */
     public function show($id)
     {
-        $tenantId = TenantManager::getTenantId();
+        $tenantId = $this->requireTenantContext();
         $doc = BusinessDocument::where('tenant_id', $tenantId)
             ->with(['customer', 'salesOrder', 'shipment', 'invoice', 'activeVersion', 'versions.uploadedByUser', 'createdByUser'])
             ->findOrFail($id);
@@ -246,7 +260,7 @@ class DocumentController extends Controller
                 'is_image' => $doc->activeVersion?->is_image ?? false,
                 'is_excel' => $doc->activeVersion?->is_excel ?? false,
                 'connected_chain' => $doc->connected_chain,
-                'versions' => $doc->versions->map(fn($v) => [
+                'versions' => $doc->versions->map(fn ($v) => [
                     'id' => $v->id,
                     'version_number' => $v->version_number,
                     'file_name' => $v->file_name,
@@ -266,19 +280,19 @@ class DocumentController extends Controller
      */
     public function preview(Request $request, $id)
     {
-        $tenantId = TenantManager::getTenantId();
+        $tenantId = $this->requireTenantContext();
         $doc = BusinessDocument::where('tenant_id', $tenantId)->findOrFail($id);
 
         $requestedVersion = $request->query('v');
         if ($requestedVersion) {
-            $version = $doc->versions()->where('version_number', $requestedVersion)->firstOrFail();
+            $version = $doc->versions()->where('tenant_id', $tenantId)->where('version_number', $requestedVersion)->firstOrFail();
         } else {
-            $version = $doc->activeVersion ?: $doc->versions()->firstOrFail();
+            $version = $doc->activeVersion ?: $doc->versions()->where('tenant_id', $tenantId)->firstOrFail();
         }
 
         $path = $version->file_path;
         $disk = resolveStorageDiskForFile($path);
-        if (!Storage::disk($disk)->exists($path)) {
+        if (! Storage::disk($disk)->exists($path)) {
             abort(404, 'Document file not found in storage.');
         }
 
@@ -292,7 +306,7 @@ class DocumentController extends Controller
             }
         }, 200, [
             'Content-Type' => $mime,
-            'Content-Disposition' => 'inline; filename="' . addslashes($version->file_name) . '"',
+            'Content-Disposition' => 'inline; filename="'.addslashes($version->file_name).'"',
         ]);
     }
 
@@ -301,19 +315,19 @@ class DocumentController extends Controller
      */
     public function download(Request $request, $id)
     {
-        $tenantId = TenantManager::getTenantId();
+        $tenantId = $this->requireTenantContext();
         $doc = BusinessDocument::where('tenant_id', $tenantId)->findOrFail($id);
 
         $requestedVersion = $request->query('v');
         if ($requestedVersion) {
-            $version = $doc->versions()->where('version_number', $requestedVersion)->firstOrFail();
+            $version = $doc->versions()->where('tenant_id', $tenantId)->where('version_number', $requestedVersion)->firstOrFail();
         } else {
-            $version = $doc->activeVersion ?: $doc->versions()->firstOrFail();
+            $version = $doc->activeVersion ?: $doc->versions()->where('tenant_id', $tenantId)->firstOrFail();
         }
 
         $path = $version->file_path;
         $disk = resolveStorageDiskForFile($path);
-        if (!Storage::disk($disk)->exists($path)) {
+        if (! Storage::disk($disk)->exists($path)) {
             abort(404, 'Document file not found in storage.');
         }
 
@@ -325,7 +339,19 @@ class DocumentController extends Controller
      */
     public function newVersion(Request $request, $id)
     {
-        $tenantId = TenantManager::getTenantId();
+        $tenantId = $this->authorizePermissionAction(
+            ['manage-orders', 'manage-shipments', 'manage-invoices', 'manage-customers'],
+            'Unauthorized: Viewers cannot upload document versions.'
+        );
+        $doc = BusinessDocument::where('tenant_id', $tenantId)->findOrFail($id);
+
+        $requiredTypePermission = match ($doc->document_type) {
+            'PO' => 'manage-orders',
+            'LR' => 'manage-shipments',
+            'INVOICE' => 'manage-invoices',
+            default => ['manage-orders', 'manage-shipments', 'manage-invoices', 'manage-customers'],
+        };
+        $this->authorizePermissionAction($requiredTypePermission, 'Unauthorized: Your role cannot upload versions for '.$doc->document_type.' documents.');
         $doc = BusinessDocument::where('tenant_id', $tenantId)->findOrFail($id);
 
         $request->validate([
@@ -338,7 +364,7 @@ class DocumentController extends Controller
         $ext = $file->getClientOriginalExtension();
         $nextVersion = $doc->current_version + 1;
         $safeDocNum = Str::slug($doc->document_number, '_');
-        $storageFilename = "doc_{$tenantId}_{$doc->document_type}_{$safeDocNum}_v{$nextVersion}_" . time() . '.' . $ext;
+        $storageFilename = "doc_{$tenantId}_{$doc->document_type}_{$safeDocNum}_v{$nextVersion}_".time().'.'.$ext;
 
         $disk = appStorageDisk();
         $storedPath = $file->storeAs("documents/{$tenantId}", $storageFilename, $disk);
@@ -368,10 +394,11 @@ class DocumentController extends Controller
             return back()->with('success', "✓ Version {$nextVersion} of {$doc->type_label} #{$doc->document_number} uploaded successfully!");
         } catch (\Throwable $e) {
             Storage::disk($disk)->delete($storedPath);
-            Log::error("Failed to upload new version for document #{$id}: " . $e->getMessage(), [
+            Log::error("Failed to upload new version for document #{$id}: ".$e->getMessage(), [
                 'exception' => $e,
             ]);
-            return back()->with('error', 'Failed to upload new version: ' . $e->getMessage());
+
+            return back()->with('error', 'Failed to upload new version: '.$e->getMessage());
         }
     }
 
@@ -380,28 +407,35 @@ class DocumentController extends Controller
      */
     public function destroy($id)
     {
-        $tenantId = TenantManager::getTenantId();
+        $tenantId = $this->authorizeAdminAction('Unauthorized: Only organization administrators can delete documents.');
         $doc = BusinessDocument::where('tenant_id', $tenantId)->findOrFail($id);
         $num = $doc->document_number;
 
         try {
-            DB::transaction(function () use ($doc) {
-                // Remove files from storage
+            $filesToDelete = [];
+            DB::transaction(function () use ($doc, &$filesToDelete) {
                 foreach ($doc->versions as $v) {
-                    $disk = resolveStorageDiskForFile($v->file_path);
-                    if (Storage::disk($disk)->exists($v->file_path)) {
-                        Storage::disk($disk)->delete($v->file_path);
-                    }
+                    $filesToDelete[] = $v->file_path;
                 }
                 $doc->delete();
+
+                DB::afterCommit(function () use ($filesToDelete) {
+                    foreach ($filesToDelete as $filePath) {
+                        $disk = resolveStorageDiskForFile($filePath);
+                        if (Storage::disk($disk)->exists($filePath)) {
+                            Storage::disk($disk)->delete($filePath);
+                        }
+                    }
+                });
             });
 
             return back()->with('success', "✓ Document #{$num} removed successfully.");
         } catch (\Throwable $e) {
-            Log::error("Failed to delete document #{$id}: " . $e->getMessage(), [
+            Log::error("Failed to delete document #{$id}: ".$e->getMessage(), [
                 'exception' => $e,
             ]);
-            return back()->with('error', 'Failed to delete document: ' . $e->getMessage());
+
+            return back()->with('error', 'Failed to delete document: '.$e->getMessage());
         }
     }
 
@@ -410,7 +444,7 @@ class DocumentController extends Controller
      */
     public function checkDuplicate(Request $request)
     {
-        $tenantId = TenantManager::getTenantId();
+        $tenantId = $this->requireTenantContext();
         $type = $request->query('type', $request->query('document_type', 'PO'));
         $number = trim($request->query('number', $request->query('document_number', '')));
         $customerId = $request->query('customer_id') ? (int) $request->query('customer_id') : null;
@@ -418,7 +452,7 @@ class DocumentController extends Controller
         $dup = $this->parser->checkDuplicate($type, $number, $customerId, $tenantId);
 
         return response()->json([
-            'is_duplicate' => !empty($dup),
+            'is_duplicate' => ! empty($dup),
             'duplicate' => $dup,
             'document_number' => $number,
         ]);

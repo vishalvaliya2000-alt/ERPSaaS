@@ -7,13 +7,11 @@ use App\Models\CommercialShipment;
 use App\Models\CommercialShipmentItem;
 use App\Models\FollowupTask;
 use App\Models\Invoice;
-use App\Models\Lead;
 use App\Models\PaymentReceipt;
 use App\Models\Product;
 use App\Models\PurchaseOrder;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderItem;
-use App\Models\Sample;
 use App\Services\DashboardAnalyticsService;
 use App\Services\TenantManager;
 use Carbon\Carbon;
@@ -26,49 +24,29 @@ class DashboardController extends Controller
 {
     public function index()
     {
-        $tenantId = TenantManager::getTenantId();
+        $tenantId = $this->requireTenantContext();
         $user = auth()->user();
-        $userName = $user?->first_name ?: ($user?->name ?: 'Vishal');
+        $userName = $user?->first_name ?: ($user?->name ?: 'User');
 
-        // 1. FINANCIAL EXECUTIVE PULSE
-        $tenantInvoices = Invoice::where('tenant_id', $tenantId)
-            ->with(['creditDebitNotes'])
-            ->get();
+        // 1. COMPREHENSIVE EXECUTIVE ANALYTICS (Cached per tenant for 60s & reused by KPI cards + Livewire)
+        $analyticsService = app(DashboardAnalyticsService::class);
+        $analytics = Cache::remember(DashboardAnalyticsService::cacheKey($tenantId), 60, function () use ($analyticsService, $tenantId) {
+            return $analyticsService->getAllAnalytics($tenantId);
+        });
 
-        $totalSales = 0.00;
-        $outstandingReceivables = 0.00;
-        $paidInvoicesCount = 0;
-        $pendingInvoicesCount = 0;
-
-        foreach ($tenantInvoices as $inv) {
-            $totalSales += (float) $inv->total_amount;
-            $adjBal = $inv->adjusted_balance_due;
-            $outstandingReceivables += $adjBal;
-            if ($adjBal <= 0.00 && ((float) $inv->amount_received > 0 || (float) $inv->total_credited_amount > 0 || $inv->status === 'PAID')) {
-                $paidInvoicesCount++;
-            } elseif ($adjBal > 0.00) {
-                $pendingInvoicesCount++;
-            }
-        }
-        $outstandingReceivables = round($outstandingReceivables, 2);
-
-        $totalCollected = (float) PaymentReceipt::where('tenant_id', $tenantId)->where('payment_mode', '!=', 'ADVANCE_OFFSET')->sum('amount_received');
+        $kpis = $analytics['kpis'];
+        $totalSales = (float) ($kpis['all_time_sales'] ?? 0);
+        $outstandingReceivables = (float) ($kpis['outstanding_ar'] ?? 0);
+        $paidInvoicesCount = (int) ($kpis['paid_invoices_count'] ?? 0);
+        $pendingInvoicesCount = (int) ($kpis['pending_invoices_count'] ?? 0);
+        $totalCollected = (float) ($kpis['all_time_collections'] ?? 0);
+        $collectionRate = (float) ($kpis['collection_rate_pct'] ?? 0);
         $totalExpenses = (float) PurchaseOrder::where('tenant_id', $tenantId)->sum('total_amount');
-        $collectionRate = $totalSales > 0 ? round(($totalCollected / $totalSales) * 100, 1) : 0;
 
-        // 2. FACTORY & FULFILLMENT VELOCITY (Consolidated into 1 aggregate query)
-        $soStats = DB::table('sales_order_items')
-            ->where('tenant_id', $tenantId)
-            ->selectRaw("
-                COALESCE(SUM(order_qty), 0) as total_ordered,
-                COALESCE(SUM(CASE WHEN status IN ('PENDING', 'PARTIAL') THEN balance_qty ELSE 0 END), 0) as pending_qty,
-                COUNT(CASE WHEN status IN ('PENDING', 'PARTIAL') THEN 1 END) as open_lines
-            ")
-            ->first();
-
-        $totalOrderedQty = (float) ($soStats->total_ordered ?? 0);
-        $pendingShipmentQty = (float) ($soStats->pending_qty ?? 0);
-        $openOrderLines = (int) ($soStats->open_lines ?? 0);
+        // 2. FACTORY & FULFILLMENT VELOCITY
+        $totalOrderedQty = (float) SalesOrderItem::where('tenant_id', $tenantId)->sum('order_qty');
+        $pendingShipmentQty = (float) ($kpis['pending_dispatch_qty'] ?? 0);
+        $openOrderLines = (int) ($kpis['open_order_lines'] ?? 0);
         $totalDispatchedQty = (float) CommercialShipmentItem::where('tenant_id', $tenantId)->sum('quantity');
         $fulfillmentRate = $totalOrderedQty > 0 ? round(($totalDispatchedQty / $totalOrderedQty) * 100, 1) : 0;
 
@@ -98,10 +76,10 @@ class DashboardController extends Controller
                 ];
             });
 
-        // 4. PIPELINE & LEADS
-        $leadsPipelineValue = (float) Lead::where('tenant_id', $tenantId)->whereNotIn('stage', ['WON', 'LOST'])->sum('estimated_value');
-        $activeLeadsCount = Lead::where('tenant_id', $tenantId)->whereNotIn('stage', ['WON', 'LOST'])->count();
-        $samplesInTrialCount = Sample::where('tenant_id', $tenantId)->whereIn('trial_status', ['Pending', 'Pending Evaluation', 'In Trial'])->count();
+        // 4. PIPELINE & LEADS (Reused from analytics bundle)
+        $leadsPipelineValue = (float) ($kpis['pipeline_value'] ?? 0);
+        $activeLeadsCount = (int) ($kpis['active_leads_count'] ?? 0);
+        $samplesInTrialCount = (int) ($kpis['samples_in_trial_count'] ?? 0);
 
         // 5. TRACK SNOOZED / COMPLETED ACTIONS FOR INBOX ZERO LOGIC
         $seenEntityKeys = [];
@@ -139,11 +117,8 @@ class DashboardController extends Controller
             $completedTodayEntityKeys['task-'.$ct->id] = true;
         }
 
-        // 6. HIGH-IMPACT DECISION QUEUE (Unified & Strictly Deduplicated)
+        // 6. HIGH-IMPACT DECISION QUEUE (Unified & Strictly Deduplicated — Read-Only GET)
         $decisionQueue = collect();
-
-        // Index loaded invoices by invoice_number for fast in-memory task resolution
-        $tenantInvoicesKeyed = $tenantInvoices->keyBy('invoice_number');
 
         // Active Tasks from FollowupTask table
         $activeTasks = FollowupTask::with(['customer', 'lead'])
@@ -154,52 +129,46 @@ class DashboardController extends Controller
             ->orderBy('due_date')
             ->get();
 
-        foreach ($activeTasks as $t) {
-            // Check if this task is for an on-demand order that should be skipped (e.g. PO-132)
-            $reasonLower = strtolower($t->reason.' '.$t->pending_item);
-            if (str_contains($reasonLower, 'po-132') || str_contains($reasonLower, 'on-demand') || str_contains($reasonLower, 'on demand')) {
-                // Delete stale task from database
-                $t->delete();
+        $settledInvoiceNumbers = Invoice::where('tenant_id', $tenantId)
+            ->where(function ($q) {
+                $q->where('balance_due', '<=', 0)->orWhere('status', 'PAID');
+            })
+            ->pluck('invoice_number')
+            ->flip();
 
+        $completedOrderRefs = SalesOrder::where('tenant_id', $tenantId)
+            ->where('status', 'COMPLETED')
+            ->get(['order_number', 'po_number'])
+            ->flatMap(fn ($o) => array_filter([$o->order_number, $o->po_number]))
+            ->flip();
+
+        $deliveredLrs = CommercialShipment::where('tenant_id', $tenantId)
+            ->where('status', 'DELIVERED')
+            ->whereNotNull('lr_number')
+            ->pluck('lr_number')
+            ->flip();
+
+        foreach ($activeTasks as $t) {
+            $reasonLower = strtolower($t->reason.' '.$t->pending_item);
+            if (str_contains($reasonLower, 'on-demand') || str_contains($reasonLower, 'on demand')) {
                 continue;
             }
 
-            // Auto-resolve tasks if the underlying invoice is already paid
-            if ($t->type === 'PAYMENT_FOLLOWUP') {
-                if (preg_match('/(INV-[0-9]+|BOS[0-9]+)/i', $t->reason.' '.$t->pending_item, $invMatch)) {
-                    $inv = $tenantInvoicesKeyed->get($invMatch[0]);
-                    if ($inv && ($inv->balance_due <= 0 || $inv->status === 'PAID')) {
-                        $t->update(['status' => 'COMPLETED', 'completed_at' => Carbon::now()]);
-
-                        continue;
-                    }
+            if ($t->type === 'PAYMENT_FOLLOWUP' && preg_match('/([A-Z0-9]+-[0-9A-Z-]+|BOS[0-9]+)/i', $t->reason.' '.$t->pending_item, $invMatch)) {
+                if ($settledInvoiceNumbers->has($invMatch[0])) {
+                    continue;
                 }
             }
 
-            // Auto-resolve if sales order is already completed
-            if ($t->type === 'SALES_FOLLOWUP') {
-                if (preg_match('/(PO[- ][0-9a-z\/]+)/i', $t->reason.' '.$t->pending_item, $poMatch)) {
-                    $cleanPo = trim($poMatch[0]);
-                    $so = SalesOrder::where('tenant_id', $tenantId)->where(function ($q) use ($cleanPo) {
-                        $q->where('order_number', $cleanPo)->orWhere('po_number', $cleanPo);
-                    })->first();
-                    if ($so && ($so->status === 'COMPLETED' || $so->isFullyDelivered())) {
-                        $t->update(['status' => 'COMPLETED', 'completed_at' => Carbon::now()]);
-
-                        continue;
-                    }
+            if ($t->type === 'SALES_FOLLOWUP' && preg_match('/((?:PO|SO)[- ][0-9a-z\/-]+)/i', $t->reason.' '.$t->pending_item, $poMatch)) {
+                if ($completedOrderRefs->has(trim($poMatch[0]))) {
+                    continue;
                 }
             }
 
-            // Auto-resolve if shipment is already delivered
-            if ($t->type === 'DELIVERY_CONFIRMATION') {
-                if (preg_match('/LR\s*([0-9]+)/i', $t->reason.' '.$t->pending_item, $lrMatch)) {
-                    $shp = CommercialShipment::where('tenant_id', $tenantId)->where('lr_number', $lrMatch[1])->first();
-                    if ($shp && $shp->status === 'DELIVERED') {
-                        $t->update(['status' => 'COMPLETED', 'completed_at' => Carbon::now()]);
-
-                        continue;
-                    }
+            if ($t->type === 'DELIVERY_CONFIRMATION' && preg_match('/LR\s*([0-9A-Z-]+)/i', $t->reason.' '.$t->pending_item, $lrMatch)) {
+                if ($deliveredLrs->has($lrMatch[1])) {
+                    continue;
                 }
             }
 
@@ -371,11 +340,17 @@ class DashboardController extends Controller
         $totalLRsCount = CommercialShipment::where('tenant_id', $tenantId)->count();
 
         // Dispatched but not invoiced
-        $dispatchedNotInvoiced = CommercialShipment::where('tenant_id', $tenantId)
+        $dispatchedNotInvoicedCount = CommercialShipment::where('tenant_id', $tenantId)
             ->whereDoesntHave('invoices')
-            ->with(['salesOrder.customer'])
-            ->get();
-        $dispatchedNotInvoicedCount = $dispatchedNotInvoiced->count();
+            ->count();
+        $dispatchedNotInvoiced = $dispatchedNotInvoicedCount > 0
+            ? CommercialShipment::where('tenant_id', $tenantId)
+                ->whereDoesntHave('invoices')
+                ->with(['salesOrder.customer'])
+                ->orderByDesc('shipment_date')
+                ->take(3)
+                ->get()
+            : collect();
 
         // Delivered but payment pending
         $deliveredPendingPaymentCount = CommercialShipment::where('tenant_id', $tenantId)
@@ -393,23 +368,33 @@ class DashboardController extends Controller
             })
             ->count();
 
-        // Overdue & Pending Payment invoices
-        $overdueInvoices = Invoice::where('tenant_id', $tenantId)
+        // Overdue & Pending Payment invoices (bounded to candidate unpaid invoices)
+        $overdueCandidates = Invoice::where('tenant_id', $tenantId)
             ->where(function ($q) use ($today) {
                 $q->where('status', 'OVERDUE')
                     ->orWhere('due_date', '<', $today);
             })
-            ->with(['customer', 'salesOrder', 'creditDebitNotes'])
+            ->where(function ($q) {
+                $q->where('balance_due', '>', 0)
+                    ->orWhereHas('creditDebitNotes', fn ($cq) => $cq->where('status', '!=', 'CANCELLED'));
+            })
+            ->with(['customer', 'creditDebitNotes'])
             ->orderBy('due_date', 'asc')
             ->get()
             ->filter(fn ($i) => ! $i->is_settled && $i->adjusted_balance_due > 0);
-        $overdueInvoicesCount = $overdueInvoices->count();
+        $overdueInvoicesCount = $overdueCandidates->count();
+        $overdueInvoices = $overdueCandidates;
 
-        // Invoices due within 7 days
+        // Invoices due within 7 days (bounded to unpaid candidates)
         $dueSoonInvoices = Invoice::where('tenant_id', $tenantId)
             ->whereBetween('due_date', [$today, $today->copy()->addDays(7)])
-            ->with(['customer', 'salesOrder', 'creditDebitNotes'])
+            ->where(function ($q) {
+                $q->where('balance_due', '>', 0)
+                    ->orWhereHas('creditDebitNotes', fn ($cq) => $cq->where('status', '!=', 'CANCELLED'));
+            })
+            ->with(['customer', 'creditDebitNotes'])
             ->orderBy('due_date', 'asc')
+            ->take(10)
             ->get()
             ->filter(fn ($i) => ! $i->is_settled && $i->adjusted_balance_due > 0);
 
@@ -514,12 +499,6 @@ class DashboardController extends Controller
             ]);
         }
 
-        // 12. COMPREHENSIVE EXECUTIVE ANALYTICS (Cached for 60s to prevent round-trip stalls)
-        $analyticsService = app(DashboardAnalyticsService::class);
-        $analytics = Cache::remember("dashboard_analytics_{$tenantId}", 60, function () use ($analyticsService, $tenantId) {
-            return $analyticsService->getAllAnalytics($tenantId);
-        });
-
         return view('dashboard', compact(
             'totalSales',
             'totalCollected',
@@ -554,7 +533,7 @@ class DashboardController extends Controller
      */
     public function analytics(Request $request, DashboardAnalyticsService $service)
     {
-        $tenantId = TenantManager::getTenantId();
+        $tenantId = $this->requireTenantContext();
         $filters = [
             'period' => $request->query('period', 'this_fy'),
             'fy' => $request->query('fy'),
@@ -572,12 +551,13 @@ class DashboardController extends Controller
      */
     public function generateActions(Request $request)
     {
-        $tenantId = TenantManager::getTenantId();
+        $tenantId = $this->authorizeEffectiveRoles(['SALES', 'DISPATCH', 'ACCOUNTS'], 'Unauthorized: Viewers cannot regenerate operational actions.');
 
         // Run the Artisan Command for this specific tenant
         Artisan::call('erp:generate-daily-actions', [
             '--tenant' => $tenantId,
         ]);
+        DashboardAnalyticsService::forgetTenantCache($tenantId);
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -594,7 +574,7 @@ class DashboardController extends Controller
      */
     public function dailyDigest(Request $request)
     {
-        $tenantId = TenantManager::getTenantId();
+        $tenantId = $this->requireTenantContext();
         $tenant = TenantManager::getTenant();
         $today = Carbon::today();
         $tomorrow = Carbon::tomorrow();

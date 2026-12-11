@@ -7,7 +7,7 @@
                     e.preventDefault();
                     $wire.call('open');
                 }
-                if (e.key === 'Escape' && @js($isOpen)) {
+                if (e.key === 'Escape' && $wire.isOpen) {
                     $wire.call('close');
                 }
             });

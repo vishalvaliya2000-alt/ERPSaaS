@@ -3,8 +3,9 @@
 namespace App\Providers;
 
 use App\Models\Customer;
+use App\Models\Tenant;
 use App\Policies\CustomerPolicy;
-use App\Services\ColorPaletteService;
+use App\Policies\TenantPolicy;
 use App\Services\TenantManager;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
@@ -25,8 +26,9 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::policy(Customer::class, CustomerPolicy::class);
+        Gate::policy(Tenant::class, TenantPolicy::class);
 
-        if (app()->environment('production') || (isset($_SERVER['HTTP_X_FORWARDED_PROTO']) && $_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https')) {
+        if (app()->environment('production') || config('app.force_https')) {
             URL::forceScheme('https');
         }
         Mail::extend('mailtrap', function ($config) {
@@ -47,42 +49,15 @@ class AppServiceProvider extends ServiceProvider
         });
 
         View::composer('*', function ($view) {
-            static $cachedTenantId = -1;
-            static $cachedThemeData = null;
-
             $currentTenant = TenantManager::getTenant();
-            $tenantId = $currentTenant?->id;
+            $tenantTheme = $currentTenant?->settings['theme'] ?? null;
 
-            if ($cachedThemeData === null || $cachedTenantId !== $tenantId) {
-                try {
-                    $tenantTheme = $currentTenant?->settings['theme'] ?? null;
-                    $primaryColor = $tenantTheme['primary_color'] ?? '#4f46e5';
-                    $accentColor = $tenantTheme['accent_color'] ?? '#6366f1';
-                    $brandShades = $tenantTheme['shades'] ?? ColorPaletteService::generateShades($primaryColor);
-
-                    $cachedThemeData = [
-                        'primaryColor' => $primaryColor,
-                        'accentColor' => $accentColor,
-                        'brandShades' => $brandShades,
-                    ];
-                    $cachedTenantId = $tenantId;
-                } catch (\Throwable $e) {
-                    $cachedThemeData = [
-                        'primaryColor' => '#4f46e5',
-                        'accentColor' => '#6366f1',
-                        'brandShades' => ColorPaletteService::generateShades('#4f46e5'),
-                    ];
-                    $cachedTenantId = null;
-                }
-            }
-
-            // Always resolve currentUser dynamically for the current request
-            $currentUser = Auth::user();
-
-            $view->with(array_merge($cachedThemeData, [
-                'currentUser' => $currentUser,
+            $view->with([
+                'primaryColor' => $tenantTheme['primary_color'] ?? '#4f46e5',
+                'accentColor' => $tenantTheme['accent_color'] ?? '#6366f1',
+                'currentUser' => Auth::user(),
                 'currentTenant' => $currentTenant,
-            ]));
+            ]);
         });
     }
 }

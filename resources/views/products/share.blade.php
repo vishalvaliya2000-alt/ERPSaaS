@@ -155,7 +155,7 @@
                 @endphp
                 <div class="group relative bg-neutral-50 rounded-2xl border border-neutral-200 overflow-hidden hover:border-neutral-400 transition-all flex flex-col">
                     <div class="aspect-square w-full bg-neutral-100 relative overflow-hidden flex items-center justify-center cursor-pointer"
-                        @click="openPreview('{{ $previewUrl }}', '{{ addslashes($photo->file_name) }}', '{{ $photo->mime_type }}')">
+                        @click="openPreview(@js($previewUrl), @js($photo->file_name), @js($photo->mime_type))">
                         <img src="{{ $previewUrl }}" alt="{{ $photo->file_name }}"
                             class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300">
                         @if($photo->is_primary)
@@ -277,7 +277,7 @@
                             </td>
                             <td class="p-3.5 text-right whitespace-nowrap space-x-1.5">
                                 <button type="button"
-                                    @click="openPreview('{{ $previewUrl }}', '{{ addslashes($doc->file_name) }}', '{{ $doc->mime_type }}')"
+                                    @click="openPreview(@js($previewUrl), @js($doc->file_name), @js($doc->mime_type))"
                                     class="px-3 py-1.5 rounded-xl bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-bold text-xs inline-flex items-center gap-1 transition-colors cursor-pointer">
                                     <span>👁️</span>
                                     <span>Preview</span>

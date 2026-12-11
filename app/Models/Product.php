@@ -6,6 +6,7 @@ use App\Models\Traits\BelongsToTenant;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Product extends Model
 {
@@ -20,6 +21,7 @@ class Product extends Model
         'standard_rate',
         'standard_cost',
         'hsn_code',
+        'tax_rate',
         'min_order_qty',
         'packaging',
         'specification_url',
@@ -30,13 +32,14 @@ class Product extends Model
     protected $casts = [
         'standard_rate' => 'decimal:2',
         'standard_cost' => 'decimal:2',
+        'tax_rate' => 'decimal:2',
         'min_order_qty' => 'decimal:2',
         'is_active' => 'boolean',
     ];
 
     public function getTaxRatePercentAttribute(): float
     {
-        return 5.00;
+        return (float) ($this->attributes['tax_rate'] ?? 5.00);
     }
 
     // Accessor / Mutator Aliases for smooth UI compatibility
@@ -70,6 +73,31 @@ class Product extends Model
         return $this->hasMany(SalesOrderItem::class, 'product_id');
     }
 
+    public function invoiceItems(): HasMany
+    {
+        return $this->hasMany(InvoiceItem::class, 'product_id');
+    }
+
+    public function quotationItems(): HasMany
+    {
+        return $this->hasMany(QuotationItem::class, 'product_id');
+    }
+
+    public function productionBatches(): HasMany
+    {
+        return $this->hasMany(ProductionBatch::class, 'product_id');
+    }
+
+    public function inventoryStock(): HasOne
+    {
+        return $this->hasOne(InventoryStock::class, 'product_id');
+    }
+
+    public function creditDebitNoteItems(): HasMany
+    {
+        return $this->hasMany(CreditDebitNoteItem::class, 'product_id');
+    }
+
     public function samples(): HasMany
     {
         return $this->hasMany(Sample::class, 'product_id');
@@ -97,7 +125,7 @@ class Product extends Model
             ->orderByDesc('created_at');
     }
 
-    public function primaryPhoto(): \Illuminate\Database\Eloquent\Relations\HasOne
+    public function primaryPhoto(): HasOne
     {
         return $this->hasOne(ProductDocument::class, 'product_id')
             ->where('document_type', ProductDocument::TYPE_PHOTO)
@@ -120,7 +148,7 @@ class Product extends Model
 
         // Check if any COA is expired
         $coaExpired = $docs->where('document_type', ProductDocument::TYPE_COA)
-            ->filter(fn($d) => $d->is_expired)
+            ->filter(fn ($d) => $d->is_expired)
             ->isNotEmpty();
 
         return [

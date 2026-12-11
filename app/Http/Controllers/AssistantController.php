@@ -20,11 +20,14 @@ class AssistantController extends Controller
 {
     public function index()
     {
+        $this->requireTenantContext();
+
         return view('assistant.index');
     }
 
     public function query(Request $request)
     {
+        $tenantId = $this->requireTenantContext();
         $rawQuery = trim($request->input('query', ''));
         $q = strtolower($rawQuery);
 
@@ -95,8 +98,11 @@ class AssistantController extends Controller
             if (preg_match('/(po[- ]?[0-9a-z\/]+|so[- ]?[0-9a-z\/]+)/i', $q, $m)) {
                 $cleanPo = strtoupper(str_replace(' ', '', $m[1]));
                 $matchedOrder = SalesOrder::with(['customer', 'items.product', 'shipments', 'invoices'])
-                    ->where('order_number', 'like', "%{$cleanPo}%")
-                    ->orWhere('po_number', 'like', "%{$cleanPo}%")
+                    ->where('tenant_id', $tenantId)
+                    ->where(function ($sub) use ($cleanPo) {
+                        $sub->where('order_number', 'like', "%{$cleanPo}%")
+                            ->orWhere('po_number', 'like', "%{$cleanPo}%");
+                    })
                     ->first();
             }
 
@@ -233,7 +239,7 @@ class AssistantController extends Controller
                             'Consignment LR' => "LR {$shp->lr_number} · {$shp->transporter}",
                             'Dispatch Date' => $dateStr,
                             'Customer' => "{$cName} (".($cust?->city ?? 'Godown').', '.($cust?->state ?? '').')',
-                            'Product' => "{$pName}".($prod?->sku ? " (SKU: {$prod->sku})" : ''),
+                            'Product' => "{$pName}".($prod?->product_code ? " (SKU: {$prod->product_code})" : ''),
                             'Dispatched Weight' => number_format($latestItem->quantity).' KG ('.number_format($latestItem->quantity / 1000, 2).' MT)',
                             'Agreed Rate' => '₹'.number_format($latestItem->unit_value, 2).' / KG',
                             'Consignment Value' => formatINR($latestItem->total_value),
@@ -370,7 +376,7 @@ class AssistantController extends Controller
             if ($matchedCustomer && (str_contains($q, 'about') || str_contains($q, 'contact') || str_contains($q, 'phone') || str_contains($q, 'who') || str_contains($q, 'profile') || str_contains($q, 'status') || str_contains($q, 'detail'))) {
                 $totalOrders = $matchedCustomer->salesOrders->sum('total_amount');
                 $totalInvoiced = $matchedCustomer->invoices->sum('total_amount');
-                $balance = $matchedCustomer->invoices->sum('balance_due');
+                $balance = (float) ($matchedCustomer->outstanding_amount ?? $matchedCustomer->invoices->sum(fn ($i) => $i->adjusted_balance_due));
 
                 return response()->json([
                     'title' => "Customer Profile: {$matchedCustomer->company_name}",
@@ -381,7 +387,7 @@ class AssistantController extends Controller
                         'Location' => "{$matchedCustomer->city}, {$matchedCustomer->state}",
                         'Primary Contact' => "{$matchedCustomer->primary_contact_person} ({$matchedCustomer->primary_phone})",
                         'Email' => $matchedCustomer->primary_email ?: 'N/A',
-                        'GSTIN' => $matchedCustomer->gstin ?: 'Unregistered',
+                        'GSTIN' => $matchedCustomer->gst_number ?: 'Unregistered',
                         'Total Contracted' => formatINR($totalOrders),
                         'Outstanding Balance' => formatINR($balance),
                     ],
@@ -395,12 +401,12 @@ class AssistantController extends Controller
                 if ($matchedProduct) {
                     return response()->json([
                         'title' => "Product Specification: {$matchedProduct->product_name}",
-                        'answer' => "{$matchedProduct->product_name} ({$matchedProduct->sku}) has a standard ex-factory rate of ".formatINR($matchedProduct->standard_rate)." per {$matchedProduct->uom}. Export grade quality with standard 80-100 mesh size.",
+                        'answer' => "{$matchedProduct->product_name} ({$matchedProduct->product_code}) has a standard ex-factory rate of ".formatINR($matchedProduct->standard_rate)." per {$matchedProduct->uom}. Export grade quality with standard 80-100 mesh size.",
                         'details' => [
                             'Product Name' => $matchedProduct->product_name,
-                            'SKU / Code' => $matchedProduct->sku,
+                            'SKU / Code' => $matchedProduct->product_code,
                             'Standard Ex-Factory Rate' => formatINR($matchedProduct->standard_rate)." / {$matchedProduct->uom}",
-                            'Category' => $matchedProduct->category?->category_name ?? 'Dehydrated',
+                            'Category' => $matchedProduct->category?->name ?? 'Dehydrated',
                             'Quality Grade' => 'A-Grade Export Quality',
                             'Moisture Standard' => 'Max 5.0%',
                             'Ash Content' => 'Max 4.0%',
@@ -449,11 +455,11 @@ class AssistantController extends Controller
             if (str_contains($q, 'stock') || str_contains($q, 'inventory') || str_contains($q, 'batch') || str_contains($q, 'godown') || str_contains($q, 'production') || str_contains($q, 'factory')) {
                 $garlicStock = InventoryStock::whereHas('product.category', fn ($c) => $c->where('slug', 'garlic'))->sum('current_stock_qty');
                 $onionStock = InventoryStock::whereHas('product.category', fn ($c) => $c->where('slug', 'onion'))->sum('current_stock_qty');
-                $batches = ProductionBatch::with('product')->latest('start_date')->take(5)->get();
+                $batches = ProductionBatch::with('product')->latest('production_date')->take(5)->get();
 
                 $batchDetails = [];
                 foreach ($batches as $b) {
-                    $batchDetails["Batch #{$b->batch_number}"] = ($b->product?->product_name ?? 'Product').' · Produced: '.number_format($b->output_qty)." KG · Status: {$b->status}";
+                    $batchDetails["Batch #{$b->batch_number}"] = ($b->product?->product_name ?? 'Product').' · Produced: '.number_format((float) $b->batch_qty)." KG · Status: {$b->status}";
                 }
 
                 return response()->json([

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Fortify;
 
+use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Validator;
@@ -21,6 +22,15 @@ class ResetUserPassword implements ResetsUserPasswords
      */
     public function reset(User $user, array $input): void
     {
+        $hasActiveTenant = ! empty($user->tenant_id)
+            && Tenant::where('id', $user->tenant_id)->where('is_active', true)->exists();
+
+        if (! $user->is_active || ! $hasActiveTenant) {
+            throw ValidationException::withMessages([
+                'email' => ['This account or organization is inactive and cannot reset its password.'],
+            ]);
+        }
+
         Validator::make($input, [
             'password' => $this->passwordRules(),
         ])->validate();

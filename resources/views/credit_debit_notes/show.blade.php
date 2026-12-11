@@ -33,7 +33,7 @@
 
             @if($note->status !== 'CANCELLED')
             <form action="{{ route('credit-debit-notes.cancel', $note->id) }}" method="POST" class="inline-block"
-                onsubmit="return confirm('Are you sure you want to cancel {{ $note->type_label }} {{ $note->note_number }}?');">
+                onsubmit="return confirm(@js('Are you sure you want to cancel ' . $note->type_label . ' ' . $note->note_number . '?'));">
                 @csrf
                 <button type="submit"
                     class="px-3.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-full transition-all flex items-center gap-1 border border-rose-200 cursor-pointer">

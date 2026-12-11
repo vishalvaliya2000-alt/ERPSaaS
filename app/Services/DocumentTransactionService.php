@@ -61,7 +61,7 @@ class DocumentTransactionService
         $originalName = $file->getClientOriginalName();
         $ext = $file->getClientOriginalExtension();
         $safePoNum = Str::slug($poNumber, '_');
-        $storageFilename = "doc_{$tenantId}_PO_{$safePoNum}_" . time() . '.' . $ext;
+        $storageFilename = "doc_{$tenantId}_PO_{$safePoNum}_".time().'.'.$ext;
 
         $disk = appStorageDisk();
         $storedPath = $file->storeAs("documents/{$tenantId}", $storageFilename, $disk);
@@ -135,7 +135,7 @@ class DocumentTransactionService
         $originalName = $file->getClientOriginalName();
         $ext = $file->getClientOriginalExtension();
         $safeLrNum = Str::slug($lrNumber, '_');
-        $storageFilename = "doc_{$tenantId}_LR_{$safeLrNum}_" . time() . '.' . $ext;
+        $storageFilename = "doc_{$tenantId}_LR_{$safeLrNum}_".time().'.'.$ext;
 
         $disk = appStorageDisk();
         $storedPath = $file->storeAs("documents/{$tenantId}", $storageFilename, $disk);
@@ -198,7 +198,7 @@ class DocumentTransactionService
         $originalName = $file->getClientOriginalName();
         $ext = $file->getClientOriginalExtension();
         $safeInvNum = Str::slug($invNumber, '_');
-        $storageFilename = "doc_{$tenantId}_INV_{$safeInvNum}_supp_" . time() . '.' . $ext;
+        $storageFilename = "doc_{$tenantId}_INV_{$safeInvNum}_supp_".time().'.'.$ext;
 
         $disk = appStorageDisk();
         $storedPath = $file->storeAs("documents/{$tenantId}", $storageFilename, $disk);
@@ -207,7 +207,7 @@ class DocumentTransactionService
             $document = BusinessDocument::create([
                 'tenant_id' => $tenantId,
                 'document_type' => 'INVOICE',
-                'document_number' => $invNumber . '-SUPP',
+                'document_number' => $invNumber.'-SUPP',
                 'document_date' => $invoice->invoice_date ?: Carbon::now(),
                 'due_date' => $invoice->due_date,
                 'customer_id' => $invoice->customer_id,
@@ -276,7 +276,11 @@ class DocumentTransactionService
         // Check if an official generated PDF document record already exists for this invoice
         $existingDoc = BusinessDocument::where('tenant_id', $tenantId)
             ->where('invoice_id', $invoice->id)
-            ->where('document_number', $invNumber)
+            ->where('document_type', 'INVOICE')
+            ->where(function ($q) use ($invNumber) {
+                $q->where('document_number', $invNumber)
+                    ->orWhere('extracted_metadata->source', 'ERP_GENERATED_PDF');
+            })
             ->first();
 
         if ($existingDoc) {
@@ -296,6 +300,9 @@ class DocumentTransactionService
             ]);
 
             $existingDoc->update([
+                'document_number' => $invNumber,
+                'document_date' => $invoice->invoice_date ?: $existingDoc->document_date,
+                'due_date' => $invoice->due_date ?: $existingDoc->due_date,
                 'current_version' => $nextVersion,
                 'total_amount' => (float) $invoice->total_amount,
                 'taxable_amount' => (float) $invoice->subtotal,
@@ -341,7 +348,7 @@ class DocumentTransactionService
             'file_size' => $fileSize,
             'mime_type' => 'application/pdf',
             'uploaded_by_user_id' => auth()->id(),
-            'change_note' => "Official ERP-generated Tax Invoice PDF",
+            'change_note' => 'Official ERP-generated Tax Invoice PDF',
             'is_active' => true,
         ]);
 

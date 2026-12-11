@@ -482,7 +482,7 @@
                                         @if($sh->tracking_url)
                                             <button
                                                 type="button"
-                                                onclick="openLiveTracking({{ $sh->id }}, '{{ $sh->lr_number }}', '{{ addslashes($sh->transporter) }}')"
+                                                onclick="openLiveTracking({{ $sh->id }}, @js($sh->lr_number), @js($sh->transporter))"
                                                 class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-blue-50 text-blue-700 hover:bg-blue-100 hover:text-blue-800 border border-blue-200 transition-colors cursor-pointer"
                                                 title="View live shipment tracking details inside ERP"
                                             >

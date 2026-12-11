@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductDocument;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -209,6 +210,8 @@ class ProductController extends Controller
 
     public function index(Request $request)
     {
+        $this->requireTenantContext();
+
         $category = $request->query('category', 'ALL');
         $search = $request->query('q', '');
 
@@ -234,10 +237,13 @@ class ProductController extends Controller
 
     public function show($id)
     {
+        $tenantId = $this->requireTenantContext();
         $product = Product::with(['category', 'documents.createdByUser', 'shares'])->findOrFail($id);
+        $this->assertSameTenant($product, $tenantId);
         $categories = ProductCategory::all();
-        $photos = $product->documents->where('document_type', \App\Models\ProductDocument::TYPE_PHOTO)->sortBy('sort_order')->values();
-        $documents = $product->documents->where('document_type', '!=', \App\Models\ProductDocument::TYPE_PHOTO)->sortBy(fn($d) => [$d->document_type, !$d->is_latest, -$d->id])->values();
+        $photos = $product->documents->where('document_type', ProductDocument::TYPE_PHOTO)->sortBy('sort_order')->values();
+        $documents = $product->documents->where('document_type', '!=', ProductDocument::TYPE_PHOTO)->sortBy(fn ($d) => [$d->document_type, ! $d->is_latest, -$d->id])->values();
+
         return view('products.show', compact('product', 'categories', 'photos', 'documents'));
     }
 
@@ -246,6 +252,7 @@ class ProductController extends Controller
      */
     public function hsnLookup(Request $request)
     {
+        $this->requireTenantContext();
         $q = strtolower(trim($request->query('q', '')));
 
         if (empty($q)) {
@@ -297,10 +304,16 @@ class ProductController extends Controller
 
     public function store(Request $request)
     {
+        $tenantId = $this->authorizeEffectiveRoles('SALES', 'Unauthorized: You do not have permission to create products.');
+
+        if ($request->filled('product_code')) {
+            $request->merge(['product_code' => strtoupper(trim((string) $request->input('product_code')))]);
+        }
+
         $validated = $request->validate([
             'product_name' => 'required|string|max:255',
-            'product_code' => 'nullable|string|max:50',
-            'category_id' => 'nullable|exists:product_categories,id',
+            'product_code' => ['nullable', 'string', 'max:50', $this->tenantUnique('products', 'product_code', null, $tenantId)],
+            'category_id' => ['nullable', $this->tenantExists('product_categories', 'id', $tenantId)],
             'new_category' => 'nullable|string|max:100',
             'hsn_code' => 'nullable|string|max:30',
             'default_packaging' => 'nullable|string|max:255',
@@ -314,7 +327,9 @@ class ProductController extends Controller
         $code = ! empty($validated['product_code']) ? strtoupper(trim($validated['product_code'])) : $this->generateStandardSku($validated['product_name']);
         $rate = $validated['current_rate_per_kg'] ?? ($validated['standard_rate'] ?? 0);
         $pack = $validated['default_packaging'] ?? ($validated['packaging'] ?? '20 KGs Two Poly Liner Bags with Laminated Paper Bag');
-        $tax = ! empty($validated['tax_rate_percent']) ? (float) $validated['tax_rate_percent'] : 5.00;
+        $tax = (isset($validated['tax_rate_percent']) && $validated['tax_rate_percent'] !== null && $validated['tax_rate_percent'] !== '')
+            ? (float) $validated['tax_rate_percent']
+            : 5.00;
 
         DB::beginTransaction();
         try {
@@ -323,8 +338,11 @@ class ProductController extends Controller
             if (empty($categoryId)) {
                 $catSlug = $this->deriveCategorySlug($validated['product_name']);
                 $catName = ucfirst($catSlug).' Products';
-                $cat = ProductCategory::where('slug', $catSlug)
-                    ->orWhere('name', $catName)
+                $cat = ProductCategory::where('tenant_id', $tenantId)
+                    ->where(function ($q) use ($catSlug, $catName) {
+                        $q->where('slug', $catSlug)
+                            ->orWhere('name', $catName);
+                    })
                     ->first();
                 if (! $cat) {
                     $cat = ProductCategory::create([
@@ -335,7 +353,7 @@ class ProductController extends Controller
                 $categoryId = $cat->id;
             }
 
-            $hsn = $validated['hsn_code'] ?: $this->deriveHsnCode($validated['product_name']);
+            $hsn = ! empty($validated['hsn_code']) ? $validated['hsn_code'] : $this->deriveHsnCode($validated['product_name']);
 
             $product = Product::create([
                 'product_code' => $code,
@@ -353,55 +371,71 @@ class ProductController extends Controller
             return back()->with('success', "✓ Product '{$product->product_name}' saved successfully with SKU {$code}!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to create product: ' . $e->getMessage(), [
+            Log::error('Failed to create product: '.$e->getMessage(), [
                 'exception' => $e,
                 'request' => $request->all(),
             ]);
-            return back()->withInput()->with('error', 'Failed to create product: ' . $e->getMessage());
+
+            return back()->withInput()->with('error', 'Failed to create product: '.$e->getMessage());
         }
     }
 
     public function update(Request $request, $id)
     {
+        $tenantId = $this->authorizeEffectiveRoles('SALES', 'Unauthorized: You do not have permission to update products.');
         $product = Product::findOrFail($id);
+        $this->assertSameTenant($product, $tenantId);
+
+        if ($request->filled('product_code')) {
+            $request->merge(['product_code' => strtoupper(trim((string) $request->input('product_code')))]);
+        }
 
         $validated = $request->validate([
             'product_name' => 'required|string|max:255',
-            'product_code' => 'nullable|string|max:50',
+            'product_code' => ['nullable', 'string', 'max:50', $this->tenantUnique('products', 'product_code', $product->id, $tenantId)],
+            'category_id' => ['nullable', $this->tenantExists('product_categories', 'id', $tenantId)],
             'hsn_code' => 'nullable|string|max:30',
             'default_packaging' => 'nullable|string|max:255',
             'packaging' => 'nullable|string|max:255',
             'current_rate_per_kg' => 'nullable|numeric|min:0',
             'standard_rate' => 'nullable|numeric|min:0',
-            'tax_rate_percent' => 'nullable|numeric|min:0',
+            'tax_rate_percent' => 'nullable|numeric|min:0|max:100',
             'is_active' => 'nullable|boolean',
         ]);
 
         $code = ! empty($validated['product_code']) ? strtoupper(trim($validated['product_code'])) : $product->product_code;
         $rate = $validated['current_rate_per_kg'] ?? ($validated['standard_rate'] ?? $product->standard_rate);
         $pack = $validated['default_packaging'] ?? ($validated['packaging'] ?? $product->packaging);
-        $tax = ! empty($validated['tax_rate_percent']) ? (float) $validated['tax_rate_percent'] : ($product->tax_rate ?: 5.00);
+        $tax = (isset($validated['tax_rate_percent']) && $validated['tax_rate_percent'] !== null && $validated['tax_rate_percent'] !== '')
+            ? (float) $validated['tax_rate_percent']
+            : (float) ($product->tax_rate ?? 5.00);
 
         DB::beginTransaction();
         try {
-            // Update Category dynamically based on name
-            $catSlug = $this->deriveCategorySlug($validated['product_name']);
-            $catName = ucfirst($catSlug).' Products';
-            $cat = ProductCategory::where('slug', $catSlug)
-                ->orWhere('name', $catName)
-                ->first();
-            if (! $cat) {
-                $cat = ProductCategory::create([
-                    'slug' => $catSlug,
-                    'name' => $catName,
-                ]);
+            $categoryId = $validated['category_id'] ?? $product->category_id;
+            if (empty($categoryId)) {
+                $catSlug = $this->deriveCategorySlug($validated['product_name']);
+                $catName = ucfirst($catSlug).' Products';
+                $cat = ProductCategory::where('tenant_id', $tenantId)
+                    ->where(function ($q) use ($catSlug, $catName) {
+                        $q->where('slug', $catSlug)
+                            ->orWhere('name', $catName);
+                    })
+                    ->first();
+                if (! $cat) {
+                    $cat = ProductCategory::create([
+                        'slug' => $catSlug,
+                        'name' => $catName,
+                    ]);
+                }
+                $categoryId = $cat->id;
             }
 
             $product->update([
                 'product_code' => $code,
                 'product_name' => $validated['product_name'],
-                'category_id' => $cat->id,
-                'hsn_code' => $validated['hsn_code'] ?: ($product->hsn_code ?: $this->deriveHsnCode($validated['product_name'])),
+                'category_id' => $categoryId,
+                'hsn_code' => ! empty($validated['hsn_code']) ? $validated['hsn_code'] : ($product->hsn_code ?: $this->deriveHsnCode($validated['product_name'])),
                 'packaging' => $pack,
                 'standard_rate' => $rate,
                 'tax_rate' => $tax,
@@ -413,35 +447,76 @@ class ProductController extends Controller
             return back()->with('success', "✓ Product '{$product->product_name}' updated successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to update product #{$id}: " . $e->getMessage(), [
+            Log::error("Failed to update product #{$id}: ".$e->getMessage(), [
                 'exception' => $e,
                 'request' => $request->all(),
             ]);
-            return back()->withInput()->with('error', 'Failed to update product: ' . $e->getMessage());
+
+            return back()->withInput()->with('error', 'Failed to update product: '.$e->getMessage());
         }
     }
 
     public function destroy($id)
     {
+        $tenantId = $this->authorizeAdminAction('Unauthorized: Only organization administrators can delete products.');
         $product = Product::findOrFail($id);
-        $name = $product->product_name;
-
-        if ($product->orderItems()->count() > 0) {
-            return back()->with('error', "Cannot delete '{$name}' because it has historical sales order line items.");
-        }
+        $this->assertSameTenant($product, $tenantId);
 
         DB::beginTransaction();
         try {
+            $product = Product::where('tenant_id', $tenantId)
+                ->lockForUpdate()
+                ->findOrFail($id);
+            $name = $product->product_name;
+
+            $reasons = [];
+            if ($product->orderItems()->exists()) {
+                $reasons[] = 'sales order line items';
+            }
+            if ($product->invoiceItems()->exists()) {
+                $reasons[] = 'invoice line items';
+            }
+            if ($product->quotationItems()->exists()) {
+                $reasons[] = 'quotation line items';
+            }
+            if ($product->productionBatches()->exists()) {
+                $reasons[] = 'production batch history';
+            }
+            if ($product->samples()->exists()) {
+                $reasons[] = 'sample evaluation records';
+            }
+            if ($product->creditDebitNoteItems()->exists()) {
+                $reasons[] = 'credit/debit note line items';
+            }
+            if ($product->documents()->exists() || $product->shares()->exists()) {
+                $reasons[] = 'product documents or share links';
+            }
+            $stock = $product->inventoryStock()->lockForUpdate()->first();
+            if ($stock && (float) $stock->current_stock_qty > 0) {
+                $reasons[] = 'active inventory stock';
+            }
+
+            if (! empty($reasons)) {
+                DB::rollBack();
+
+                return back()->with('error', "Cannot delete '{$name}' because it has ".implode(', ', $reasons).'.');
+            }
+
+            if ($stock) {
+                $stock->delete();
+            }
+
             $product->delete();
             DB::commit();
 
             return back()->with('success', "✓ Product '{$name}' deleted successfully.");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to delete product #{$id}: " . $e->getMessage(), [
+            Log::error("Failed to delete product #{$id}: ".$e->getMessage(), [
                 'exception' => $e,
             ]);
-            return back()->with('error', 'Failed to delete product: ' . $e->getMessage());
+
+            return back()->with('error', 'Failed to delete product: '.$e->getMessage());
         }
     }
 

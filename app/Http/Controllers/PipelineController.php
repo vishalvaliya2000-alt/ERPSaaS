@@ -8,6 +8,7 @@ use App\Models\Customer;
 use App\Models\FollowupTask;
 use App\Models\Lead;
 use App\Models\Product;
+use App\Services\DashboardAnalyticsService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -18,6 +19,8 @@ class PipelineController extends Controller
 {
     public function index()
     {
+        $this->requireTenantContext();
+
         $leads = Lead::with('followups')->orderByDesc('updated_at')->get();
         $products = Product::where('is_active', true)->get();
 
@@ -84,6 +87,8 @@ class PipelineController extends Controller
 
     public function store(Request $request)
     {
+        $this->authorizeEffectiveRoles('SALES', 'Unauthorized: You do not have permission to create CRM pipeline deals.');
+
         $validated = $request->validate([
             'company_name' => 'required|string|max:255',
             'contact_person' => 'nullable|string|max:255',
@@ -142,6 +147,7 @@ class PipelineController extends Controller
             ]);
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($lead->tenant_id ?? null);
 
             if ($request->wantsJson()) {
                 return response()->json(['success' => true, 'lead' => $lead]);
@@ -164,7 +170,16 @@ class PipelineController extends Controller
 
     public function updateStage(Request $request, $id)
     {
+        $tenantId = $this->authorizeEffectiveRoles('SALES', 'Unauthorized: You do not have permission to update CRM pipeline stages.');
+
+        $request->validate([
+            'stage' => 'required|string|in:LEAD,SAMPLE_REQUESTED,QUOTATION_SENT,NEGOTIATION,WON,LOST',
+            'next_action' => 'nullable|string|max:500',
+            'next_action_date' => 'nullable|date',
+        ]);
+
         $lead = Lead::findOrFail($id);
+        $this->assertSameTenant($lead, $tenantId);
         $oldStage = $lead->stage;
         $newStage = $request->input('stage');
 
@@ -193,6 +208,7 @@ class PipelineController extends Controller
             }
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             if ($request->wantsJson()) {
                 return response()->json(['success' => true, 'lead' => $lead]);
@@ -215,14 +231,29 @@ class PipelineController extends Controller
 
     public function convertToCustomer(Request $request, $id)
     {
+        $tenantId = $this->authorizeEffectiveRoles('SALES', 'Unauthorized: Only sales or administrators can convert leads to customers.');
         Gate::authorize('create', Customer::class);
 
         $lead = Lead::findOrFail($id);
-
-        $customerCode = 'CUST-'.strtoupper(substr(preg_replace('/[^A-Za-z]/', '', $lead->company_name), 0, 4)).'-'.rand(100, 999);
+        $this->assertSameTenant($lead, $tenantId);
 
         DB::beginTransaction();
         try {
+            $lead = Lead::where('tenant_id', $tenantId)->lockForUpdate()->findOrFail($id);
+            if (! empty($lead->converted_customer_id)) {
+                DB::rollBack();
+                $msg = "Lead '{$lead->company_name}' has already been converted to an active customer.";
+                if ($request->wantsJson()) {
+                    return response()->json(['success' => false, 'message' => $msg], 422);
+                }
+
+                return back()->with('error', $msg);
+            }
+
+            $customerCode = Customer::generateNextCode($tenantId);
+
+            $gstInput = trim((string) $request->input('gst_number', ''));
+
             $customer = Customer::create([
                 'customer_code' => $customerCode,
                 'company_name' => $lead->company_name,
@@ -232,7 +263,7 @@ class PipelineController extends Controller
                 'primary_email' => $lead->email,
                 'city' => $lead->city ?: 'Mahuva',
                 'state' => $lead->state ?: 'Gujarat',
-                'gst_number' => $request->input('gst_number', '24AAACR1234A1Z5'),
+                'gst_number' => $gstInput !== '' ? strtoupper($gstInput) : null,
                 'payment_terms_days' => (int) $request->input('payment_terms_days', 30),
                 'stage' => 'FIRST_ORDER',
                 'health_score' => 'HEALTHY',
@@ -262,6 +293,7 @@ class PipelineController extends Controller
             ]);
 
             DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
 
             if ($request->wantsJson()) {
                 return response()->json(['success' => true, 'customer_id' => $lead->converted_customer_id]);
@@ -284,7 +316,9 @@ class PipelineController extends Controller
 
     public function logActivity(Request $request, $id)
     {
+        $tenantId = $this->authorizeEffectiveRoles('SALES', 'Unauthorized: You do not have permission to log CRM lead activities.');
         $lead = Lead::findOrFail($id);
+        $this->assertSameTenant($lead, $tenantId);
 
         $validated = $request->validate([
             'notes' => 'required|string',
@@ -294,12 +328,14 @@ class PipelineController extends Controller
 
         DB::beginTransaction();
         try {
+            $noteEntry = '['.Carbon::now()->format('d M Y H:i').'] '.trim($validated['notes']);
+            $lead->notes = $lead->notes ? ($lead->notes."\n".$noteEntry) : $noteEntry;
+
             if (! empty($validated['next_action'])) {
                 $lead->next_action = $validated['next_action'];
                 if (! empty($validated['next_action_date'])) {
                     $lead->next_action_date = Carbon::parse($validated['next_action_date']);
                 }
-                $lead->save();
 
                 FollowupTask::create([
                     'lead_id' => $lead->id,
@@ -309,6 +345,17 @@ class PipelineController extends Controller
                     'next_action' => $validated['next_action'],
                     'due_date' => $lead->next_action_date ?: Carbon::now()->addDays(2),
                     'status' => 'PENDING',
+                ]);
+            }
+
+            $lead->save();
+
+            if ($lead->converted_customer_id) {
+                ActivityLog::create([
+                    'customer_id' => $lead->converted_customer_id,
+                    'activity_type' => 'NOTE',
+                    'title' => "Pipeline Activity Logged ({$lead->company_name})",
+                    'description' => trim($validated['notes']),
                 ]);
             }
 

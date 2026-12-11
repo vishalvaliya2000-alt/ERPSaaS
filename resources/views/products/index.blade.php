@@ -157,7 +157,7 @@
                                         </span>
                                     @endif
 
-                                    @if($badgeSummary['has_specification'])
+                                    @if($badgeSummary['has_specification'] ?? $badgeSummary['has_spec'] ?? false)
                                         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 font-bold text-[10px] border border-blue-200/70"
                                             title="Technical Data / Specification Sheet Available">
                                             <span>📋</span>
@@ -195,7 +195,7 @@
                                 Edit
                             </button>
                             <form action="{{ route('products.destroy', $prod->id) }}" method="POST" class="inline-block"
-                                onsubmit="return confirm('Delete product {{ $prod->product_name }}?');">
+                                onsubmit="return confirm(@js('Delete product ' . $prod->product_name . '?'));">
                                 @csrf
                                 <button type="submit"
                                     class="px-2.5 py-1 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer">

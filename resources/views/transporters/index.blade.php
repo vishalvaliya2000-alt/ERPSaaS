@@ -77,7 +77,7 @@
                                     >
                                         Edit
                                     </button>
-                                    <form action="{{ route('transporters.destroy', $t->id) }}" method="POST" class="inline-block" onsubmit="return confirm('Delete transporter {{ $t->transporter_name }}?');">
+                                    <form action="{{ route('transporters.destroy', $t->id) }}" method="POST" class="inline-block" onsubmit="return confirm(@js('Delete transporter ' . $t->transporter_name . '?'));">
                                         @csrf
                                         <button type="submit" class="px-2.5 py-1 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer">
                                             Delete

@@ -35,14 +35,14 @@ class InvoicesExport implements FromCollection, WithHeadings, WithMapping, WithT
     public function map(mixed $invoice): array
     {
         return [
-            $invoice->invoice_number,
+            sanitizeExcelCell($invoice->invoice_number),
             $invoice->invoice_date ? $invoice->invoice_date->format('Y-m-d') : '',
-            $invoice->customer->company_name ?? '',
+            sanitizeExcelCell($invoice->customer->company_name ?? ''),
             $invoice->due_date ? $invoice->due_date->format('Y-m-d') : '',
             (float) $invoice->total_amount,
             (float) $invoice->amount_received,
             (float) $invoice->adjusted_balance_due,
-            $invoice->status,
+            sanitizeExcelCell($invoice->status),
         ];
     }
 
