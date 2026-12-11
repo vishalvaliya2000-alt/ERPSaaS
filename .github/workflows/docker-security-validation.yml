@@ -1,0 +1,498 @@
+name: Docker & Application Security Validation
+
+on:
+  push:
+    branches:
+      - main
+      - 'security/**'
+  pull_request:
+    branches:
+      - main
+      - 'security/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  workflow-lint:
+    name: Validate Workflows (actionlint)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout workflow files
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download & SHA-256 verify actionlint v1.7.12
+        run: |
+          BIN_DIR="$(mktemp -d "${{ runner.temp }}/actionlint.XXXXXX")"
+          echo "${BIN_DIR}" >> "${GITHUB_PATH}"
+          ARCHIVE="${BIN_DIR}/actionlint_1.7.12_linux_amd64.tar.gz"
+          curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz" -o "${ARCHIVE}"
+          printf '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  %s\n' "${ARCHIVE}" | sha256sum -c -
+          tar -xzf "${ARCHIVE}" -C "${BIN_DIR}" actionlint
+          chmod +x "${BIN_DIR}/actionlint"
+          "${BIN_DIR}/actionlint" -version
+
+      - name: Lint all GitHub Actions workflows
+        run: actionlint -verbose .github/workflows/*.yml
+
+  docker-security-validation:
+    name: Linux Docker Build Context, Image & Entrypoint Security
+    needs: workflow-lint
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Record Linux & Docker environment versions
+        run: |
+          uname -a
+          docker --version
+          docker buildx version
+
+      - name: Prepare disposable synthetic build context
+        id: prep_ctx
+        run: |
+          CTX_DIR="$(mktemp -d "${{ runner.temp }}/docker-ctx.XXXXXX")"
+          echo "ctx_dir=${CTX_DIR}" >> "${GITHUB_OUTPUT}"
+          cp -a "${GITHUB_WORKSPACE}/." "${CTX_DIR}/"
+
+          # Populate synthetic confidential & operational test files inside the disposable copy ONLY
+          mkdir -p \
+            "${CTX_DIR}/storage/app/public/documents/999" \
+            "${CTX_DIR}/storage/app/public/shipments_lr/999" \
+            "${CTX_DIR}/storage/app/public/livewire-tmp" \
+            "${CTX_DIR}/storage/app/public/logos" \
+            "${CTX_DIR}/storage/app/private/documents/999" \
+            "${CTX_DIR}/storage/app/imports" \
+            "${CTX_DIR}/storage/framework/cache/laravel-excel"
+
+          printf 'SYNTHETIC_CONFIDENTIAL_INVOICE\n' > "${CTX_DIR}/storage/app/public/documents/999/synthetic_invoice.pdf"
+          printf 'SYNTHETIC_CONFIDENTIAL_LR\n' > "${CTX_DIR}/storage/app/public/shipments_lr/999/synthetic_lr.pdf"
+          printf 'SYNTHETIC_PRIVATE_DOC\n' > "${CTX_DIR}/storage/app/private/documents/999/synthetic_private.pdf"
+          printf 'SYNTHETIC_IMPORT\n' > "${CTX_DIR}/storage/app/imports/synthetic_import.xlsx"
+          printf 'SYNTHETIC_EXPORT\n' > "${CTX_DIR}/storage/framework/cache/laravel-excel/synthetic_export.xlsx"
+          printf 'SYNTHETIC_TMP\n' > "${CTX_DIR}/storage/app/public/livewire-tmp/synthetic_chunk.tmp"
+          printf 'SYNTHETIC_SQL_DUMP\n' > "${CTX_DIR}/storage/app/synthetic_dump.sql"
+          printf 'SYNTHETIC_SQLITE\n' > "${CTX_DIR}/database/synthetic_db.sqlite"
+          printf 'APP_KEY=base64:SYNTHETIC_TEST_KEY_NOT_FOR_IMAGES\n' > "${CTX_DIR}/.env"
+
+          # Tiny valid 1x1 PNG synthetic logo + permitted dotfiles
+          printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' | base64 -d > "${CTX_DIR}/storage/app/public/logos/synthetic_logo.png"
+          touch "${CTX_DIR}/storage/app/public/.gitignore" "${CTX_DIR}/storage/app/private/.gitignore"
+
+          # Confirm synthetic files exist in build context BEFORE .dockerignore filtering
+          test -f "${CTX_DIR}/storage/app/public/documents/999/synthetic_invoice.pdf"
+          test -f "${CTX_DIR}/storage/app/public/shipments_lr/999/synthetic_lr.pdf"
+          test -f "${CTX_DIR}/storage/app/private/documents/999/synthetic_private.pdf"
+          test -f "${CTX_DIR}/.dockerignore"
+
+      - name: Build Stage 1 (frontend) and Final Runtime Docker Images
+        run: |
+          CTX_DIR="${{ steps.prep_ctx.outputs.ctx_dir }}"
+          docker build -f "${CTX_DIR}/Dockerfile" --target frontend -t vertix-erp:ci-frontend "${CTX_DIR}"
+          docker build -f "${CTX_DIR}/Dockerfile" -t vertix-erp:ci-runtime "${CTX_DIR}"
+
+      - name: Inspect frontend stage & runtime image contents, permissions, and exclusions
+        run: |
+          assert_absent_in_image() {
+            local image="$1"
+            local path="$2"
+            if docker run --rm --entrypoint "" "${image}" test -e "${path}"; then
+              echo "SECURITY_FAIL: forbidden path present inside ${image}: ${path}" >&2
+              exit 1
+            fi
+          }
+
+          assert_file_in_image() {
+            local image="$1"
+            local path="$2"
+            if ! docker run --rm --entrypoint "" "${image}" test -f "${path}"; then
+              echo "BUILD_FAIL: expected file missing in ${image}: ${path}" >&2
+              exit 1
+            fi
+          }
+
+          # 1. Inspect Stage 1 (frontend)
+          for forbidden in \
+            /app/.env \
+            /app/storage/app/public/documents/999/synthetic_invoice.pdf \
+            /app/storage/app/public/shipments_lr/999/synthetic_lr.pdf \
+            /app/storage/app/private/documents/999/synthetic_private.pdf \
+            /app/storage/app/imports/synthetic_import.xlsx \
+            /app/storage/framework/cache/laravel-excel/synthetic_export.xlsx \
+            /app/storage/app/public/livewire-tmp/synthetic_chunk.tmp \
+            /app/storage/app/synthetic_dump.sql \
+            /app/database/synthetic_db.sqlite; do
+            assert_absent_in_image vertix-erp:ci-frontend "${forbidden}"
+          done
+
+          # 2. Inspect Final Runtime Image
+          for forbidden in \
+            /var/www/html/.env \
+            /var/www/html/storage/app/public/documents/999/synthetic_invoice.pdf \
+            /var/www/html/storage/app/public/shipments_lr/999/synthetic_lr.pdf \
+            /var/www/html/storage/app/private/documents/999/synthetic_private.pdf \
+            /var/www/html/storage/app/imports/synthetic_import.xlsx \
+            /var/www/html/storage/framework/cache/laravel-excel/synthetic_export.xlsx \
+            /var/www/html/storage/app/public/livewire-tmp/synthetic_chunk.tmp \
+            /var/www/html/storage/app/synthetic_dump.sql \
+            /var/www/html/database/synthetic_db.sqlite; do
+            assert_absent_in_image vertix-erp:ci-runtime "${forbidden}"
+          done
+
+          assert_file_in_image vertix-erp:ci-runtime /var/www/html/public/build/manifest.json
+          assert_file_in_image vertix-erp:ci-runtime /var/www/html/app/Http/Controllers/InvoiceController.php
+          assert_file_in_image vertix-erp:ci-runtime /var/www/html/storage/app/public/logos/synthetic_logo.png
+          assert_file_in_image vertix-erp:ci-runtime /var/www/html/storage/app/public/.gitignore
+          assert_file_in_image vertix-erp:ci-runtime /var/www/html/storage/app/private/.gitignore
+
+          # 3. Verify ownership & permissions
+          docker run --rm --entrypoint "" vertix-erp:ci-runtime sh -c '
+            test "$(stat -c "%U:%G" /var/www/html/storage)" = "www-data:www-data" &&
+            test "$(stat -c "%U:%G" /var/www/html/bootstrap/cache)" = "www-data:www-data" &&
+            test -x /var/www/html/docker/entrypoint.sh
+          '
+          echo "PASS: Build context exclusion, stage contents, and runtime permissions verified."
+
+      - name: Execute all 6 entrypoint scenarios & exclusion rules using repository entrypoint.sh
+        run: |
+          SANDBOX_ROOT="$(mktemp -d "${{ runner.temp }}/entrypoint-cases.XXXXXX")"
+          trap 'rm -rf "${SANDBOX_ROOT}"' EXIT
+          PASS=0
+          FAIL=0
+
+          # Stub `php` strictly for `artisan storage:link` so unmodified entrypoint guard logic executes verbatim
+          mkdir -p "${SANDBOX_ROOT}/bin"
+          cat > "${SANDBOX_ROOT}/bin/php" <<'STUBEOF'
+          #!/usr/bin/env bash
+          if [[ "$*" == *"storage:link"* ]]; then
+            ln -sfn "${SANDBOX_PUBLIC_STORAGE_DIR}" "${SANDBOX_PUBLIC_SYMLINK}"
+            exit 0
+          fi
+          exit 0
+          STUBEOF
+          chmod +x "${SANDBOX_ROOT}/bin/php"
+
+          run_case() {
+            local case_name="$1"
+            local setup_fn="$2"
+            local expected_rc="$3"
+            local check_fn="$4"
+
+            local sandbox="${SANDBOX_ROOT}/${case_name}"
+            mkdir -p "${sandbox}/storage/app/public" "${sandbox}/public"
+            "${setup_fn}" "${sandbox}"
+
+            local guard_script="${sandbox}/run_guard.sh"
+            {
+              echo '#!/usr/bin/env bash'
+              echo 'set -e'
+              sed -n '75,118p' "${GITHUB_WORKSPACE}/docker/entrypoint.sh" \
+                | sed "s#/var/www/html#${sandbox}#g"
+            } > "${guard_script}"
+            chmod +x "${guard_script}"
+
+            local out_log="${sandbox}/output.log"
+            set +e
+            PATH="${SANDBOX_ROOT}/bin:${PATH}" \
+              SANDBOX_PUBLIC_STORAGE_DIR="${sandbox}/storage/app/public" \
+              SANDBOX_PUBLIC_SYMLINK="${sandbox}/public/storage" \
+              "${guard_script}" >"${out_log}" 2>&1
+            local actual_rc=$?
+            set -e
+
+            echo "=== ${case_name} (rc=${actual_rc}) ==="
+            cat "${out_log}" || true
+
+            if [[ "${actual_rc}" -ne "${expected_rc}" ]]; then
+              echo "FAIL: expected rc=${expected_rc}, got rc=${actual_rc}" >&2
+              FAIL=$((FAIL + 1))
+              return
+            fi
+            if "${check_fn}" "${sandbox}" "${out_log}"; then
+              echo "PASS: ${case_name}"
+              PASS=$((PASS + 1))
+            else
+              echo "FAIL: assertion failed for ${case_name}" >&2
+              FAIL=$((FAIL + 1))
+            fi
+          }
+
+          setup_clean() {
+            mkdir -p "$1/storage/app/public/logos" "$1/storage/app/public/livewire-tmp"
+            touch "$1/storage/app/public/.gitignore" "$1/storage/app/public/.DS_Store" "$1/storage/app/public/Thumbs.db" \
+                  "$1/storage/app/public/logos/brand.png" "$1/storage/app/public/livewire-tmp/chunk.tmp"
+          }
+          setup_confidential() {
+            mkdir -p "$1/storage/app/public/documents/1" "$1/storage/app/public/logos"
+            printf 'SECRET' > "$1/storage/app/public/documents/1/invoice.pdf"
+            touch "$1/storage/app/public/logos/brand.png"
+          }
+          setup_clean_symlink() { setup_clean "$1"; ln -s "$1/storage/app/public" "$1/public/storage"; }
+          setup_conf_symlink()  { setup_confidential "$1"; ln -s "$1/storage/app/public" "$1/public/storage"; }
+          setup_normal_dir()    { setup_clean "$1"; mkdir -p "$1/public/storage"; printf 'keep' > "$1/public/storage/keep.txt"; }
+          setup_regular_file()  { setup_clean "$1"; printf 'keep' > "$1/public/storage"; }
+
+          chk_symlink() { [[ -L "$1/public/storage" ]]; }
+          chk_blocked() { [[ ! -e "$1/public/storage" && ! -L "$1/public/storage" ]] && grep -q "Refusing to create public/storage symlink" "$2"; }
+          chk_removed() { [[ ! -e "$1/public/storage" && ! -L "$1/public/storage" ]] && grep -q "Removing existing public/storage symlink" "$2"; }
+          chk_dir()     { [[ -d "$1/public/storage" && ! -L "$1/public/storage" && "$(cat "$1/public/storage/keep.txt")" == "keep" ]] && grep -q "unexpected non-empty directory" "$2"; }
+          chk_file()    { [[ -f "$1/public/storage" && ! -L "$1/public/storage" && "$(cat "$1/public/storage")" == "keep" ]] && grep -q "unexpected non-symlink file" "$2"; }
+
+          run_case "case1_clean_storage_creates_symlink"       setup_clean         0 chk_symlink
+          run_case "case2_confidential_blocks_symlink"         setup_confidential  0 chk_blocked
+          run_case "case3_existing_clean_symlink_preserved"    setup_clean_symlink 0 chk_symlink
+          run_case "case4_existing_symlink_removed_if_secret"  setup_conf_symlink  0 chk_removed
+          run_case "case5_existing_dir_fails_safely"           setup_normal_dir    1 chk_dir
+          run_case "case6_existing_regular_file_fails_safely"  setup_regular_file  1 chk_file
+
+          echo "Entrypoint scenarios summary: PASS=${PASS} FAIL=${FAIL}"
+          [[ "${FAIL}" -eq 0 ]]
+
+      - name: Verify live container startup & HTTP security (confidential mount, clean mount & dir fail-closed)
+        run: |
+          VOL_CONF="$(mktemp -d "${{ runner.temp }}/vol-conf.XXXXXX")"
+          VOL_CLEAN="$(mktemp -d "${{ runner.temp }}/vol-clean.XXXXXX")"
+          VOL_DIRFAIL="$(mktemp -d "${{ runner.temp }}/vol-dirfail.XXXXXX")"
+          cleanup_vols() {
+            docker rm -f vertix-ci-conf vertix-ci-clean vertix-ci-dirfail >/dev/null 2>&1 || true
+            rm -rf "${VOL_CONF}" "${VOL_CLEAN}" "${VOL_DIRFAIL}"
+          }
+          trap cleanup_vols EXIT
+
+          # Mount A: synthetic confidential files present -> entrypoint refuses symlink & HTTP returns 404
+          mkdir -p "${VOL_CONF}/documents/999" "${VOL_CONF}/shipments_lr/999" "${VOL_CONF}/logos"
+          printf 'SYNTHETIC_INV' > "${VOL_CONF}/documents/999/synthetic_invoice.pdf"
+          printf 'SYNTHETIC_LR' > "${VOL_CONF}/shipments_lr/999/synthetic_lr.pdf"
+          printf 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=' | base64 -d > "${VOL_CONF}/logos/synthetic_logo.png"
+          chmod -R a+rX "${VOL_CONF}"
+
+          docker run -d --name vertix-ci-conf \
+            -p 127.0.0.1:18081:80 \
+            -e APP_ENV=local \
+            -e APP_DEBUG=false \
+            -e APP_KEY="base64:$(openssl rand -base64 32)" \
+            -e DB_CONNECTION=sqlite \
+            -e DB_DATABASE=/var/www/html/database/database.sqlite \
+            -e PORT=80 \
+            -v "${VOL_CONF}:/var/www/html/storage/app/public" \
+            vertix-erp:ci-runtime
+
+          for _ in $(seq 1 30); do
+            if [[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/up || true)" == "200" ]]; then
+              break
+            fi
+            sleep 1
+          done
+
+          CODE_UP=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/up)
+          CODE_DOC=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/storage/documents/999/synthetic_invoice.pdf)
+          CODE_LR=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/storage/shipments_lr/999/synthetic_lr.pdf)
+          docker logs vertix-ci-conf
+          test "${CODE_UP}" = "200"
+          test "${CODE_DOC}" = "404"
+          test "${CODE_LR}" = "404"
+          docker logs vertix-ci-conf 2>&1 | grep -q "Refusing to create public/storage symlink"
+          if docker exec vertix-ci-conf test -e /var/www/html/public/storage; then
+            echo "SECURITY_FAIL: public/storage exists when confidential files were present" >&2
+            exit 1
+          fi
+          docker rm -f vertix-ci-conf
+
+          # Mount B: clean logos-only storage -> symlink created, /up=200, /login=200, logo=200
+          mkdir -p "${VOL_CLEAN}/logos" "${VOL_CLEAN}/livewire-tmp"
+          cp "${VOL_CONF}/logos/synthetic_logo.png" "${VOL_CLEAN}/logos/synthetic_logo.png"
+          touch "${VOL_CLEAN}/.gitignore"
+          chmod -R a+rX "${VOL_CLEAN}"
+
+          docker run -d --name vertix-ci-clean \
+            -p 127.0.0.1:18082:80 \
+            -e APP_ENV=local \
+            -e APP_DEBUG=false \
+            -e APP_KEY="base64:$(openssl rand -base64 32)" \
+            -e DB_CONNECTION=sqlite \
+            -e DB_DATABASE=/var/www/html/database/database.sqlite \
+            -e PORT=80 \
+            -v "${VOL_CLEAN}:/var/www/html/storage/app/public" \
+            vertix-erp:ci-runtime
+
+          for _ in $(seq 1 30); do
+            if [[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18082/up || true)" == "200" ]]; then
+              break
+            fi
+            sleep 1
+          done
+
+          CODE_CLEAN_UP=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18082/up)
+          CODE_LOGIN=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18082/login)
+          CODE_LOGO=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18082/storage/logos/synthetic_logo.png)
+          docker logs vertix-ci-clean
+          docker exec vertix-ci-clean test -L /var/www/html/public/storage
+          test "${CODE_CLEAN_UP}" = "200"
+          test "${CODE_LOGIN}" = "200"
+          test "${CODE_LOGO}" = "200"
+          if docker logs vertix-ci-clean 2>&1 | grep -qiE "Fatal error|Uncaught|ParseError"; then
+            echo "STARTUP_FAIL: PHP fatal error detected in container logs" >&2
+            exit 1
+          fi
+          docker rm -f vertix-ci-clean
+
+          # Mount C: unexpected directory at public/storage inside real container -> entrypoint fails closed (exit != 0)
+          printf 'keep-data' > "${VOL_DIRFAIL}/keep.txt"
+          set +e
+          docker run --name vertix-ci-dirfail \
+            -e APP_ENV=local \
+            -e APP_KEY="base64:$(openssl rand -base64 32)" \
+            -e DB_CONNECTION=sqlite \
+            -e DB_DATABASE=/var/www/html/database/database.sqlite \
+            -v "${VOL_CLEAN}:/var/www/html/storage/app/public" \
+            -v "${VOL_DIRFAIL}:/var/www/html/public/storage" \
+            vertix-erp:ci-runtime
+          DIRFAIL_RC=$?
+          set -e
+          docker logs vertix-ci-dirfail
+          test "${DIRFAIL_RC}" -ne 0
+          test "$(cat "${VOL_DIRFAIL}/keep.txt")" = "keep-data"
+
+      - name: Cleanup disposable build context, containers & images
+        if: always()
+        run: |
+          docker rm -f vertix-ci-conf vertix-ci-clean vertix-ci-dirfail >/dev/null 2>&1 || true
+          docker rmi -f vertix-erp:ci-frontend vertix-erp:ci-runtime >/dev/null 2>&1 || true
+          if [ -n "${{ steps.prep_ctx.outputs.ctx_dir }}" ] && [ -d "${{ steps.prep_ctx.outputs.ctx_dir }}" ]; then
+            rm -rf "${{ steps.prep_ctx.outputs.ctx_dir }}"
+          fi
+
+  php-security-and-regression:
+    name: Composer, Pint & Pest Regression (PHP 8.4 / MySQL 8.4)
+    needs: workflow-lint
+    runs-on: ubuntu-24.04
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: yes
+          MYSQL_DATABASE: saas_erp_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=15
+
+    steps:
+      - name: Checkout repository with full history and base refs
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          extensions: mbstring, xml, ctype, json, pdo, pdo_mysql, pdo_sqlite, gd, zip, bcmath, curl, openssl, fileinfo
+          coverage: none
+
+      - name: Setup Node 22 & build Vite frontend assets
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts && npm run build
+
+      - name: Install Composer dependencies cleanly
+        run: composer install --no-interaction --prefer-dist
+
+      - name: Run Composer validation, platform check & security audit
+        run: |
+          composer validate --strict
+          composer check-platform-reqs
+          composer audit --locked
+
+      - name: Prepare isolated testing environment
+        run: |
+          cp .env.example .env.testing
+          php -r '
+            $env = file_get_contents(".env.testing");
+            $env = preg_replace("/^DB_CONNECTION=.*/m", "DB_CONNECTION=mysql", $env);
+            $env = preg_replace("/^#?\s*DB_HOST=.*/m", "DB_HOST=127.0.0.1", $env);
+            $env = preg_replace("/^#?\s*DB_PORT=.*/m", "DB_PORT=3306", $env);
+            $env = preg_replace("/^#?\s*DB_DATABASE=.*/m", "DB_DATABASE=saas_erp_test", $env);
+            $env = preg_replace("/^#?\s*DB_USERNAME=.*/m", "DB_USERNAME=root", $env);
+            $env = preg_replace("/^#?\s*DB_PASSWORD=.*/m", "DB_PASSWORD=", $env);
+            $env .= "\nAPP_ENV=testing\nSESSION_DRIVER=array\nCACHE_STORE=array\nFILESYSTEM_DISK=local\n";
+            file_put_contents(".env.testing", $env);
+          '
+          php artisan key:generate --env=testing --force
+
+      - name: Fetch default base branch explicitly when missing for deterministic Pint diff
+        run: |
+          DEFAULT_BRANCH="${{ github.event.repository.default_branch || 'main' }}"
+          git fetch --no-tags origin "${DEFAULT_BRANCH}:refs/remotes/origin/${DEFAULT_BRANCH}" >/dev/null 2>&1 || true
+
+      - name: Run Laravel Pint check on changed PHP files across push, PR, and manual triggers
+        run: |
+          EVENT_NAME="${{ github.event_name }}"
+          DEFAULT_BRANCH="${{ github.event.repository.default_branch || 'main' }}"
+          PR_BASE_SHA="${{ github.event.pull_request.base.sha }}"
+          PR_BASE_REF="${{ github.base_ref }}"
+          PUSH_BEFORE="${{ github.event.before }}"
+          ZERO_SHA="0000000000000000000000000000000000000000"
+
+          DIFF_FILE="$(mktemp)"
+          trap 'rm -f "${DIFF_FILE}"' EXIT
+
+          if [ "${EVENT_NAME}" = "pull_request" ]; then
+            if [ -n "${PR_BASE_SHA}" ] && git cat-file -e "${PR_BASE_SHA}^{commit}" 2>/dev/null; then
+              echo "Pint strategy [pull_request]: diffing ${PR_BASE_SHA}..HEAD"
+              git diff --name-only -z --diff-filter=ACMRTUXB "${PR_BASE_SHA}" HEAD -- '*.php' > "${DIFF_FILE}"
+            elif [ -n "${PR_BASE_REF}" ] && git rev-parse --verify "origin/${PR_BASE_REF}" >/dev/null 2>&1; then
+              echo "Pint strategy [pull_request fallback]: diffing origin/${PR_BASE_REF}...HEAD"
+              git diff --name-only -z --diff-filter=ACMRTUXB "origin/${PR_BASE_REF}...HEAD" -- '*.php' > "${DIFF_FILE}"
+            else
+              echo "ERROR: pull_request event missing base SHA/ref (${PR_BASE_SHA} / ${PR_BASE_REF})." >&2
+              exit 1
+            fi
+          elif [ "${EVENT_NAME}" = "push" ]; then
+            if [ -n "${PUSH_BEFORE}" ] && [ "${PUSH_BEFORE}" != "${ZERO_SHA}" ] && git cat-file -e "${PUSH_BEFORE}^{commit}" 2>/dev/null; then
+              echo "Pint strategy [push]: diffing ${PUSH_BEFORE}..HEAD"
+              git diff --name-only -z --diff-filter=ACMRTUXB "${PUSH_BEFORE}" HEAD -- '*.php' > "${DIFF_FILE}"
+            elif [ "${GITHUB_REF_NAME}" != "${DEFAULT_BRANCH}" ] && git rev-parse --verify "origin/${DEFAULT_BRANCH}" >/dev/null 2>&1; then
+              echo "Pint strategy [initial branch push]: diffing origin/${DEFAULT_BRANCH}...HEAD"
+              git diff --name-only -z --diff-filter=ACMRTUXB "origin/${DEFAULT_BRANCH}...HEAD" -- '*.php' > "${DIFF_FILE}"
+            elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              echo "Pint strategy [push HEAD~1 fallback]: diffing HEAD~1..HEAD"
+              git diff --name-only -z --diff-filter=ACMRTUXB HEAD~1 HEAD -- '*.php' > "${DIFF_FILE}"
+            else
+              echo "Pint strategy [root commit]: inspecting HEAD tree"
+              git diff-tree --no-commit-id --name-only -r -z --diff-filter=ACMRTUXB HEAD -- '*.php' > "${DIFF_FILE}"
+            fi
+          else
+            if [ "${GITHUB_REF_NAME}" != "${DEFAULT_BRANCH}" ] && git rev-parse --verify "origin/${DEFAULT_BRANCH}" >/dev/null 2>&1; then
+              echo "Pint strategy [${EVENT_NAME}]: diffing origin/${DEFAULT_BRANCH}...HEAD"
+              git diff --name-only -z --diff-filter=ACMRTUXB "origin/${DEFAULT_BRANCH}...HEAD" -- '*.php' > "${DIFF_FILE}"
+            elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              echo "Pint strategy [${EVENT_NAME} fallback]: diffing HEAD~1..HEAD"
+              git diff --name-only -z --diff-filter=ACMRTUXB HEAD~1 HEAD -- '*.php' > "${DIFF_FILE}"
+            else
+              echo "Pint strategy [${EVENT_NAME} root]: inspecting HEAD tree"
+              git diff-tree --no-commit-id --name-only -r -z --diff-filter=ACMRTUXB HEAD -- '*.php' > "${DIFF_FILE}"
+            fi
+          fi
+
+          if [ -s "${DIFF_FILE}" ]; then
+            echo "Changed PHP files to validate:"
+            tr '\0' '\n' < "${DIFF_FILE}"
+            xargs -0 -r php vendor/bin/pint --test < "${DIFF_FILE}"
+          else
+            echo "No changed PHP files detected in comparison range."
+          fi
+
+      - name: Run full Pest suite on isolated MySQL test database
+        run: php artisan test

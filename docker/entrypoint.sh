@@ -67,13 +67,54 @@ grep -q "^DB_CONNECTION=" /var/www/html/.env && sed -i "s|^DB_CONNECTION=.*|DB_C
 [ -n "$MYSQL_ATTR_SSL_CA" ] && { grep -q "^MYSQL_ATTR_SSL_CA=" /var/www/html/.env && sed -i "s|^MYSQL_ATTR_SSL_CA=.*|MYSQL_ATTR_SSL_CA=${MYSQL_ATTR_SSL_CA}|g" /var/www/html/.env || echo "MYSQL_ATTR_SSL_CA=${MYSQL_ATTR_SSL_CA}" >> /var/www/html/.env; }
 
 # 5. Storage & database permissions
-mkdir -p /var/www/html/storage/framework/{sessions,views,cache,data} /var/www/html/storage/logs /var/www/html/storage/app/public /var/www/html/database
+mkdir -p /var/www/html/storage/framework/{sessions,views,cache,data} /var/www/html/storage/logs /var/www/html/storage/app/public /var/www/html/storage/app/private /var/www/html/database
 touch /var/www/html/database/database.sqlite
 chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database
 chmod -R 777 /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database
 
-# 6. Storage symlink
-php artisan storage:link --force || true
+# 6. Storage symlink (refuse to expose storage/app/public if non-logo/non-temp confidential files remain)
+PUBLIC_STORAGE_DIR="/var/www/html/storage/app/public"
+PUBLIC_SYMLINK="/var/www/html/public/storage"
+
+CONFIDENTIAL_PUBLIC_FILES=$(find "$PUBLIC_STORAGE_DIR" \
+    \( -path "$PUBLIC_STORAGE_DIR/logos" -o -path "$PUBLIC_STORAGE_DIR/livewire-tmp" \) -prune -o \
+    \( -type f -o -type l \) \
+    ! -name '.gitignore' \
+    ! -name '.DS_Store' \
+    ! -iname 'thumbs.db' \
+    -print 2>/dev/null || true)
+
+if [ -n "$CONFIDENTIAL_PUBLIC_FILES" ]; then
+    CONFIDENTIAL_COUNT=$(printf '%s\n' "$CONFIDENTIAL_PUBLIC_FILES" | wc -l | tr -d ' ')
+    echo "ERROR: Refusing to create public/storage symlink: ${CONFIDENTIAL_COUNT} confidential/unapproved file(s) found in ${PUBLIC_STORAGE_DIR}." >&2
+    echo "ERROR: Run 'php artisan storage:migrate-to-b2 --target-disk=local --cleanup' (or '--target-disk=b2 --cleanup') first so confidential documents are never exposed publicly." >&2
+    if [ -L "$PUBLIC_SYMLINK" ]; then
+        echo "Removing existing public/storage symlink to prevent confidential file exposure..." >&2
+        rm -f "$PUBLIC_SYMLINK"
+    elif [ -d "$PUBLIC_SYMLINK" ]; then
+        if [ -n "$(ls -A "$PUBLIC_SYMLINK" 2>/dev/null || true)" ]; then
+            echo "ERROR: ${PUBLIC_SYMLINK} is an unexpected non-empty directory; refusing to silently delete it." >&2
+        else
+            echo "ERROR: ${PUBLIC_SYMLINK} is an unexpected empty directory (expected absent path or symlink); refusing to silently delete it." >&2
+        fi
+        exit 1
+    elif [ -e "$PUBLIC_SYMLINK" ]; then
+        echo "ERROR: ${PUBLIC_SYMLINK} is an unexpected non-symlink file; refusing to silently delete it." >&2
+        exit 1
+    fi
+elif [ -d "$PUBLIC_SYMLINK" ] && [ ! -L "$PUBLIC_SYMLINK" ]; then
+    if [ -n "$(ls -A "$PUBLIC_SYMLINK" 2>/dev/null || true)" ]; then
+        echo "ERROR: ${PUBLIC_SYMLINK} is an unexpected non-empty directory; refusing to silently delete or overwrite it before linking storage." >&2
+    else
+        echo "ERROR: ${PUBLIC_SYMLINK} is an unexpected empty directory (not a symlink); remove or inspect it manually before linking storage." >&2
+    fi
+    exit 1
+elif [ -e "$PUBLIC_SYMLINK" ] && [ ! -L "$PUBLIC_SYMLINK" ]; then
+    echo "ERROR: ${PUBLIC_SYMLINK} is an unexpected non-symlink file; refusing to silently delete or overwrite it." >&2
+    exit 1
+else
+    php artisan storage:link --force || true
+fi
 
 # 7. Database migrations & seeding
 echo "Running database migrations..."
