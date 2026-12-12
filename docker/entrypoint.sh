@@ -29,6 +29,8 @@ export LOG_CHANNEL=${LOG_CHANNEL:-stderr}
 
 # Ensure key configuration exists in .env
 grep -q "^APP_NAME=" /var/www/html/.env && sed -i "s|^APP_NAME=.*|APP_NAME=\"${APP_NAME}\"|g" /var/www/html/.env || echo "APP_NAME=\"${APP_NAME}\"" >> /var/www/html/.env
+grep -q "^APP_ENV=" /var/www/html/.env && sed -i "s|^APP_ENV=.*|APP_ENV=${APP_ENV}|g" /var/www/html/.env || echo "APP_ENV=${APP_ENV}" >> /var/www/html/.env
+grep -q "^APP_DEBUG=" /var/www/html/.env && sed -i "s|^APP_DEBUG=.*|APP_DEBUG=${APP_DEBUG}|g" /var/www/html/.env || echo "APP_DEBUG=${APP_DEBUG}" >> /var/www/html/.env
 grep -q "^SESSION_DRIVER=" /var/www/html/.env && sed -i "s|^SESSION_DRIVER=.*|SESSION_DRIVER=${SESSION_DRIVER}|g" /var/www/html/.env || echo "SESSION_DRIVER=${SESSION_DRIVER}" >> /var/www/html/.env
 grep -q "^CACHE_STORE=" /var/www/html/.env && sed -i "s|^CACHE_STORE=.*|CACHE_STORE=${CACHE_STORE}|g" /var/www/html/.env || echo "CACHE_STORE=${CACHE_STORE}" >> /var/www/html/.env
 grep -q "^QUEUE_CONNECTION=" /var/www/html/.env && sed -i "s|^QUEUE_CONNECTION=.*|QUEUE_CONNECTION=${QUEUE_CONNECTION}|g" /var/www/html/.env || echo "QUEUE_CONNECTION=${QUEUE_CONNECTION}" >> /var/www/html/.env
@@ -46,10 +48,12 @@ else
     export APP_KEY=$(grep '^APP_KEY=' /var/www/html/.env | cut -d '=' -f2- | tr -d '\r')
 fi
 
-# 4. Database configuration (Injected via Render Dashboard environment variables)
+# 4. Database configuration (Injected via orchestrator environment variables)
 export DB_CONNECTION=${DB_CONNECTION:-mysql}
 export DB_PORT=${DB_PORT:-4000}
-export MYSQL_ATTR_SSL_CA=${MYSQL_ATTR_SSL_CA:-/etc/ssl/certs/isrgrootx1.pem}
+if [ -z "${MYSQL_ATTR_SSL_CA+x}" ] && [ "$DB_PORT" = "4000" ]; then
+    export MYSQL_ATTR_SSL_CA=/etc/ssl/certs/isrgrootx1.pem
+fi
 
 # Guard against reserved read-only system databases in TiDB Cloud / MySQL (e.g. 'sys')
 if [ -z "$DB_DATABASE" ] || [ "$DB_DATABASE" = "sys" ] || [ "$DB_DATABASE" = "mysql" ] || [ "$DB_DATABASE" = "information_schema" ] || [ "$DB_DATABASE" = "performance_schema" ]; then

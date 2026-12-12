@@ -157,7 +157,13 @@ jobs:
             test "$(stat -c "%U:%G" /var/www/html/bootstrap/cache)" = "www-data:www-data" &&
             test -x /var/www/html/docker/entrypoint.sh
           '
-          echo "PASS: Build context exclusion, stage contents, and runtime permissions verified."
+
+          # 4. Validate reproducible staging Compose blueprint syntax & env contract
+          CTX_DIR="${{ steps.prep_ctx.outputs.ctx_dir }}"
+          cp "${CTX_DIR}/.env.staging.example" "${CTX_DIR}/.env.staging"
+          DB_PASSWORD=ci-staging-dummy MYSQL_ROOT_PASSWORD=ci-root-dummy docker compose -f "${CTX_DIR}/docker-compose.staging.yml" config >/dev/null
+          rm -f "${CTX_DIR}/.env.staging"
+          echo "PASS: Build context exclusion, stage contents, Compose staging config, and runtime permissions verified."
 
       - name: Execute all 6 entrypoint scenarios & exclusion rules using repository entrypoint.sh
         run: |

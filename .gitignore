@@ -3,6 +3,7 @@
 .env
 .env.*
 !.env.example
+!.env.staging.example
 *.sql
 *.sqlite
 /storage/recovery_backups_*

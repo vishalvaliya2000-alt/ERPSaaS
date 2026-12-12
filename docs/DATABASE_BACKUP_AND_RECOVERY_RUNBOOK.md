@@ -118,3 +118,14 @@ A backup is **unverified** until restored cleanly and checksummed:
    ```bash
    php artisan up
    ```
+
+---
+
+## 6. Observed Backup & Restore Rehearsal Metrics (Phase 2.9 — 2026-12-12)
+
+Executed on an isolated local MySQL clone (`saas_erp_staging_synthetic` -> `saas_erp_staging_restore`) and isolated `523`-file private storage copy (`39.51 MB`):
+
+- **Backup Creation Duration:** `11.46 s` (`11,462 ms`) total for consistent `mysqldump` + `gzip -9` (`18,722 bytes`, SHA-256 `B5C821610B087848750BCE8C213D97AAB2ECAE2EEE48459F1E21C45980392C83`) and private storage archive (`40,419,026 bytes`, SHA-256 `78DFA6BD833C7EDE57B8F490C497A4D46DF8E971BC4B99A9B9C31F0D733E1CCE`). *(Initial pre-migration logical `mysqldump` of `saas_erp`: `543 ms`, `211,276 bytes`, SHA-256 `567407CD53344A47C62226F80977BF4FFEB7E5F01E0F9B1950E9998EFF907C90`.)*
+- **Measured Restore Duration (Observed RTO at Rehearsal Scale):** `14.90 s` (`14,898 ms`) total for gunzip + isolated schema recreation (`30` migrations) + `523`-file private storage restoration. *(Note: Production RTO under real cloud network egress + encrypted `age` decrypt at larger row/storage volume will exceed local disk times and must be benchmarked on staging once provisioned.)*
+- **Achieved RPO:** Manual pre-cutover snapshot (`RPO = 0` at snapshot boundary). Ongoing scheduled `<= 24h` daily RPO / `<= 15m` PITR **remains NOT active** until off-site private B2 backup bucket, encryption public key, and scheduled cron/managed PITR are provisioned in staging/production infrastructure.
+- **Post-Restore Verification:** Matched pre-backup `migrations` count (`30`), `purchase_orders` row count (`2`) and sum (`3150.00`), private object count (`523`), and PDF SHA-256 digest (`sha_match=YES`).
