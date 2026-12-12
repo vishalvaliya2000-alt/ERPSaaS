@@ -198,7 +198,7 @@ jobs:
             {
               echo '#!/usr/bin/env bash'
               echo 'set -e'
-              sed -n '75,118p' "${GITHUB_WORKSPACE}/docker/entrypoint.sh" \
+              awk '/^# 6\. Storage symlink/{flag=1; next} /^# 7\. Database migrations/{flag=0} flag' "${GITHUB_WORKSPACE}/docker/entrypoint.sh" \
                 | sed "s#/var/www/html#${sandbox}#g"
             } > "${guard_script}"
             chmod +x "${guard_script}"
