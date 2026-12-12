@@ -418,17 +418,16 @@ jobs:
       - name: Prepare isolated testing environment
         run: |
           cp .env.example .env.testing
-          php -r '
-            $env = file_get_contents(".env.testing");
-            $env = preg_replace("/^DB_CONNECTION=.*/m", "DB_CONNECTION=mysql", $env);
-            $env = preg_replace("/^#?\s*DB_HOST=.*/m", "DB_HOST=127.0.0.1", $env);
-            $env = preg_replace("/^#?\s*DB_PORT=.*/m", "DB_PORT=3306", $env);
-            $env = preg_replace("/^#?\s*DB_DATABASE=.*/m", "DB_DATABASE=saas_erp_test", $env);
-            $env = preg_replace("/^#?\s*DB_USERNAME=.*/m", "DB_USERNAME=root", $env);
-            $env = preg_replace("/^#?\s*DB_PASSWORD=.*/m", "DB_PASSWORD=", $env);
-            $env .= "\nAPP_ENV=testing\nSESSION_DRIVER=array\nCACHE_STORE=array\nFILESYSTEM_DISK=local\n";
-            file_put_contents(".env.testing", $env);
-          '
+          sed -i 's|^APP_ENV=.*|APP_ENV=testing|' .env.testing
+          sed -i 's|^DB_CONNECTION=.*|DB_CONNECTION=mysql|' .env.testing
+          sed -i 's|^#\s*DB_HOST=.*|DB_HOST=127.0.0.1|' .env.testing
+          sed -i 's|^#\s*DB_PORT=.*|DB_PORT=3306|' .env.testing
+          sed -i 's|^#\s*DB_DATABASE=.*|DB_DATABASE=saas_erp_test|' .env.testing
+          sed -i 's|^#\s*DB_USERNAME=.*|DB_USERNAME=root|' .env.testing
+          sed -i 's|^#\s*DB_PASSWORD=.*|DB_PASSWORD=|' .env.testing
+          sed -i 's|^SESSION_DRIVER=.*|SESSION_DRIVER=array|' .env.testing
+          sed -i 's|^CACHE_STORE=.*|CACHE_STORE=array|' .env.testing
+          sed -i 's|^FILESYSTEM_DISK=.*|FILESYSTEM_DISK=local|' .env.testing
           php artisan key:generate --env=testing --force
 
       - name: Fetch default base branch explicitly when missing for deterministic Pint diff
