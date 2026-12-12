@@ -59,10 +59,27 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
-            'options' => extension_loaded('pdo_mysql') ? array_filter([
-                Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA', file_exists('/etc/ssl/certs/isrgrootx1.pem') ? '/etc/ssl/certs/isrgrootx1.pem' : (file_exists('/etc/ssl/certs/ca-certificates.crt') ? '/etc/ssl/certs/ca-certificates.crt' : null)),
-                Mysql::ATTR_SSL_VERIFY_SERVER_CERT => env('MYSQL_ATTR_SSL_CA') ? env('MYSQL_ATTR_SSL_VERIFY_SERVER_CERT', true) : env('MYSQL_ATTR_SSL_VERIFY_SERVER_CERT'),
-            ], fn ($val) => ! is_null($val)) : [],
+            'options' => extension_loaded('pdo_mysql') ? (static function (): array {
+                $dbHost = strtolower((string) env('DB_HOST', '127.0.0.1'));
+                $isLoopbackHost = in_array($dbHost, ['127.0.0.1', 'localhost', '::1'], true);
+                $explicitSslCa = env('MYSQL_ATTR_SSL_CA');
+                $defaultSslCa = ! $isLoopbackHost
+                    ? (file_exists('/etc/ssl/certs/isrgrootx1.pem')
+                        ? '/etc/ssl/certs/isrgrootx1.pem'
+                        : (file_exists('/etc/ssl/certs/ca-certificates.crt') ? '/etc/ssl/certs/ca-certificates.crt' : null))
+                    : null;
+
+                $sslCa = (is_string($explicitSslCa) && trim($explicitSslCa) !== '')
+                    ? $explicitSslCa
+                    : $defaultSslCa;
+
+                return array_filter([
+                    Mysql::ATTR_SSL_CA => $sslCa,
+                    Mysql::ATTR_SSL_VERIFY_SERVER_CERT => $sslCa
+                        ? env('MYSQL_ATTR_SSL_VERIFY_SERVER_CERT', true)
+                        : env('MYSQL_ATTR_SSL_VERIFY_SERVER_CERT'),
+                ], static fn ($val) => ! is_null($val) && $val !== '');
+            })() : [],
         ],
 
         'mariadb' => [
