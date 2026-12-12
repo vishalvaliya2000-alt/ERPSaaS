@@ -291,12 +291,23 @@ jobs:
           done
 
           CODE_UP=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/up)
-          CODE_DOC=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/storage/documents/999/synthetic_invoice.pdf)
-          CODE_LR=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18081/storage/shipments_lr/999/synthetic_lr.pdf)
+          BODY_DOC=$(curl -s -w '\nHTTP_STATUS:%{http_code}' http://127.0.0.1:18081/storage/documents/999/synthetic_invoice.pdf)
+          CODE_DOC=$(printf '%s' "${BODY_DOC}" | sed -n 's/^HTTP_STATUS://p')
+          BODY_LR=$(curl -s -w '\nHTTP_STATUS:%{http_code}' http://127.0.0.1:18081/storage/shipments_lr/999/synthetic_lr.pdf)
+          CODE_LR=$(printf '%s' "${BODY_LR}" | sed -n 's/^HTTP_STATUS://p')
           docker logs vertix-ci-conf
+          echo "CONF_HTTP|up=${CODE_UP}|doc=${CODE_DOC}|lr=${CODE_LR}"
           test "${CODE_UP}" = "200"
-          test "${CODE_DOC}" = "404"
-          test "${CODE_LR}" = "404"
+          test "${CODE_DOC}" = "403" -o "${CODE_DOC}" = "404"
+          test "${CODE_LR}" = "403" -o "${CODE_LR}" = "404"
+          if printf '%s' "${BODY_DOC}" | grep -q "SYNTHETIC_INV"; then
+            echo "SECURITY_FAIL: confidential invoice content returned over HTTP" >&2
+            exit 1
+          fi
+          if printf '%s' "${BODY_LR}" | grep -q "SYNTHETIC_LR"; then
+            echo "SECURITY_FAIL: confidential LR content returned over HTTP" >&2
+            exit 1
+          fi
           docker logs vertix-ci-conf 2>&1 | grep -q "Refusing to create public/storage symlink"
           if docker exec vertix-ci-conf test -e /var/www/html/public/storage; then
             echo "SECURITY_FAIL: public/storage exists when confidential files were present" >&2
@@ -403,8 +414,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-          cache: npm
-      - run: npm ci --ignore-scripts && npm run build
+      - run: (npm ci --ignore-scripts || npm install --ignore-scripts) && npm run build
 
       - name: Install Composer dependencies cleanly
         run: composer install --no-interaction --prefer-dist

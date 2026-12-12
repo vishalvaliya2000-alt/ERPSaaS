@@ -211,10 +211,10 @@ Inside a Linux container where synthetic `storage/app/public/documents/1/secret.
 
 ```bash
 # Start container mounting synthetic confidential test directory (never real storage!)
-# Entrypoint unlinks/refuses public/storage; confirm Apache returns 404 (not 200)
+# Entrypoint unlinks/refuses public/storage; confirm Apache + Laravel return 403 or 404 (never 200)
 curl -I -s -o /dev/null -w "DIRECT_CONFIDENTIAL_HTTP=%{http_code}\n" \
   http://127.0.0.1:18080/storage/documents/1/secret.pdf
-# Expected: DIRECT_CONFIDENTIAL_HTTP=404
+# Expected: DIRECT_CONFIDENTIAL_HTTP=403 (Laravel signed local route denial) or 404
 ```
 
 ---
