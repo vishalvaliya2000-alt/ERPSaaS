@@ -410,11 +410,24 @@ jobs:
           extensions: mbstring, xml, ctype, json, pdo, pdo_mysql, pdo_sqlite, gd, zip, bcmath, curl, openssl, fileinfo
           coverage: none
 
-      - name: Setup Node 22 & build Vite frontend assets
+      - name: Setup Node 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - run: (npm ci --ignore-scripts || npm install --ignore-scripts) && npm run build
+
+      - name: Build Vite frontend assets (IPv4-first for Bunny Fonts)
+        env:
+          NODE_OPTIONS: --dns-result-order=ipv4first
+        run: |
+          (npm ci --ignore-scripts || npm install --ignore-scripts)
+          for attempt in 1 2 3; do
+            if npm run build; then
+              exit 0
+            fi
+            echo "Vite build attempt ${attempt} failed; retrying..."
+            sleep 3
+          done
+          exit 1
 
       - name: Install Composer dependencies cleanly
         run: composer install --no-interaction --prefer-dist
