@@ -261,7 +261,7 @@ jobs:
           VOL_DIRFAIL="$(mktemp -d "${{ runner.temp }}/vol-dirfail.XXXXXX")"
           cleanup_vols() {
             docker rm -f vertix-ci-conf vertix-ci-clean vertix-ci-dirfail >/dev/null 2>&1 || true
-            rm -rf "${VOL_CONF}" "${VOL_CLEAN}" "${VOL_DIRFAIL}"
+            rm -rf "${VOL_CONF}" "${VOL_CLEAN}" "${VOL_DIRFAIL}" 2>/dev/null || sudo rm -rf "${VOL_CONF}" "${VOL_CLEAN}" "${VOL_DIRFAIL}"
           }
           trap cleanup_vols EXIT
 
