@@ -75,7 +75,7 @@
                         @if($t->customer && $t->customer->primary_phone)
                             <a
                                 href="https://wa.me/{{ preg_replace('/[^0-9]/', '', $t->customer->primary_phone) }}?text={{ urlencode('Hi ' . ($t->customer->primary_contact_person ?: 'Sir') . ', this is ' . ($currentUser?->first_name ?? 'our team') . ' from ' . ($currentTenant->name ?? config('app.name', 'ERPSaaS')) . '. Following up regarding ' . $t->reason . '.') }}"
-                                target="_blank"
+                                target="_blank" rel="noopener noreferrer"
                                 class="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200"
                             >
                                 💬 WhatsApp

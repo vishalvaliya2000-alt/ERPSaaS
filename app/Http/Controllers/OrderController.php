@@ -197,12 +197,9 @@ class OrderController extends Controller
             return redirect()->route('orders.index')->with('success', "✓ Sales Order {$order->order_number} created successfully with ".count($validated['items']).' item(s)!');
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to create sales order: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error('Failed to create sales order: '.$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to create sales order: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to create sales order'));
         }
     }
 
@@ -373,12 +370,9 @@ class OrderController extends Controller
             return redirect()->route('orders.index')->with('success', "✓ Purchase Order {$order->order_number} revised to Rev {$order->revision_number} successfully! (Previous version safely archived to history)");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to update sales order #{$id}: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Failed to update sales order #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to update order: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to update order'));
         }
     }
 
@@ -497,7 +491,7 @@ class OrderController extends Controller
                 'exception' => $e,
             ]);
 
-            return back()->with('error', 'Failed to delete order: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to delete order'));
         }
     }
 
@@ -564,12 +558,9 @@ class OrderController extends Controller
             return back()->withInput()->with('error', '🚫 Disallowed: '.implode(' ', $e->validator->errors()->all()));
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to record advance on sales order #{$id}: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Failed to record advance on sales order #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to record advance: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to record advance'));
         }
     }
 }

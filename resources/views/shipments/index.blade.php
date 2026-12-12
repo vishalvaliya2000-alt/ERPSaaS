@@ -217,12 +217,12 @@
                             @if($lrDoc)
                                 <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-purple-50 text-purple-900 border border-purple-200 text-[10px] font-mono shadow-2xs">
                                     <span class="font-bold">🚚 LR Doc</span>
-                                    <a href="{{ route('documents.preview', $lrDoc->id) }}" target="_blank" class="font-bold text-purple-700 hover:underline hover:text-purple-950 ml-0.5">View</a>
+                                    <a href="{{ route('documents.preview', $lrDoc->id) }}" target="_blank" rel="noopener noreferrer" class="font-bold text-purple-700 hover:underline hover:text-purple-950 ml-0.5">View</a>
                                     <span class="text-purple-300">|</span>
                                     <a href="{{ route('documents.download', $lrDoc->id) }}" class="font-bold text-purple-700 hover:underline hover:text-purple-950">Download</a>
                                 </div>
                             @elseif($s->proof_document_url)
-                                <a href="{{ route('shipments.lr-preview', $s->id) }}" target="_blank" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-50 text-purple-900 border border-purple-200 text-[10px] font-mono font-bold hover:bg-purple-100 shadow-2xs">
+                                <a href="{{ route('shipments.lr-preview', $s->id) }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-purple-50 text-purple-900 border border-purple-200 text-[10px] font-mono font-bold hover:bg-purple-100 shadow-2xs">
                                     <span>📎 View LR</span>
                                 </a>
                             @endif
@@ -328,7 +328,7 @@
                         @elseif($s->lr_url)
                             <a
                                 href="{{ $s->lr_url }}"
-                                target="_blank"
+                                target="_blank" rel="noopener noreferrer"
                                 class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold text-blue-700 bg-white hover:bg-blue-50 border border-slate-200 shadow-2xs transition-colors"
                             >
                                 <span>📄</span>
@@ -412,11 +412,11 @@
                                         @php $lrDoc = $s->lrDocument; @endphp
                                         @if($lrDoc)
                                             <span class="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 bg-purple-50 text-purple-900 border border-purple-200 rounded-md">
-                                                <a href="{{ route('documents.preview', $lrDoc->id) }}" target="_blank" class="font-bold hover:underline">View</a> |
+                                                <a href="{{ route('documents.preview', $lrDoc->id) }}" target="_blank" rel="noopener noreferrer" class="font-bold hover:underline">View</a> |
                                                 <a href="{{ route('documents.download', $lrDoc->id) }}" class="font-bold hover:underline">Download</a>
                                             </span>
                                         @elseif($s->proof_document_url)
-                                            <a href="{{ route('shipments.lr-preview', $s->id) }}" target="_blank" class="text-[10px] text-purple-700 font-mono underline">LR File</a>
+                                            <a href="{{ route('shipments.lr-preview', $s->id) }}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-purple-700 font-mono underline">LR File</a>
                                         @endif
                                         @if($s->tracking_url)
                                             <button
@@ -542,7 +542,7 @@
                                         @if($s->lr_url)
                                             <a
                                                 href="{{ $s->lr_url }}"
-                                                target="_blank"
+                                                target="_blank" rel="noopener noreferrer"
                                                 class="p-1.5 rounded-lg text-blue-700 hover:bg-blue-50 border border-slate-200 text-xs font-bold"
                                                 title="View LR Document"
                                             >
@@ -1082,7 +1082,7 @@
                         class="w-full text-xs text-neutral-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-[#091315] file:text-white hover:file:bg-neutral-800 cursor-pointer"
                     >
                     <div x-show="editShipment.proof_document_url || editShipment.lr_url" class="pt-1.5">
-                        <a :href="editShipment.lr_url || ('/shipments/' + editShipment.id + '/lr-preview')" target="_blank" class="text-neutral-900 font-bold text-[11px] underline">
+                        <a :href="editShipment.lr_url || ('/shipments/' + editShipment.id + '/lr-preview')" target="_blank" rel="noopener noreferrer" class="text-neutral-900 font-bold text-[11px] underline">
                             Current Uploaded LR Copy →
                         </a>
                     </div>

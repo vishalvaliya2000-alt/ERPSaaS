@@ -26,16 +26,18 @@ class TestDatabaseSeeder extends Seeder
         ]);
 
         // 2. Admin User
-        $user = User::firstOrCreate(
-            ['email' => 'admin@example.com'],
-            [
-                'tenant_id' => $tenant->id,
+        $user = User::where('email', 'admin@example.com')->first();
+        if (! $user) {
+            $user = User::provision([
                 'name' => 'Test Administrator',
+                'email' => 'admin@example.com',
                 'password' => bcrypt('password123'),
+            ], [
+                'tenant_id' => $tenant->id,
                 'role' => 'OWNER',
                 'is_active' => true,
-            ]
-        );
+            ]);
+        }
         $tenant->users()->syncWithoutDetaching([$user->id => ['role' => 'OWNER', 'is_default' => true]]);
 
         // Roles

@@ -20,18 +20,29 @@ class User extends Authenticatable implements PasskeyUser
     use HasFactory, HasRoles, Notifiable, PasskeyAuthenticatable, TwoFactorAuthenticatable;
 
     protected $fillable = [
-        'tenant_id',
         'name',
         'email',
         'password',
-        'role',
         'designation',
         'phone',
-        'is_active',
-        'two_factor_secret',
-        'two_factor_recovery_codes',
-        'two_factor_confirmed_at',
     ];
+
+    /**
+     * Provision a user with explicit privileged attributes outside public mass-assignment.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @param  array<string, mixed>  $privileged
+     */
+    public static function provision(array $attributes, array $privileged = []): self
+    {
+        $user = new self($attributes);
+        if ($privileged !== []) {
+            $user->forceFill($privileged);
+        }
+        $user->save();
+
+        return $user;
+    }
 
     protected $attributes = [
         'is_active' => true,

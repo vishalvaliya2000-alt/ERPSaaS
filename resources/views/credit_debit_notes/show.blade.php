@@ -25,7 +25,7 @@
             </a>
             @endif
 
-            <a href="{{ route('credit-debit-notes.print', $note->id) }}" target="_blank"
+            <a href="{{ route('credit-debit-notes.print', $note->id) }}" target="_blank" rel="noopener noreferrer"
                 class="px-4 py-1.5 bg-[#091315] hover:bg-black text-[#D7FF53] text-xs font-black rounded-full shadow-2xs transition-all flex items-center gap-1.5 border border-neutral-800 cursor-pointer">
                 <span>🖨️</span>
                 <span>Print Official Voucher</span>

@@ -68,12 +68,9 @@ class VendorController extends Controller
             return back()->with('success', "✓ Vendor '{$vendor->company_name}' added successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to create vendor: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error('Failed to create vendor: '.$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to add vendor: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to add vendor'));
         }
     }
 
@@ -102,12 +99,9 @@ class VendorController extends Controller
             return back()->with('success', "✓ Vendor '{$vendor->company_name}' updated successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to update vendor #{$id}: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Failed to update vendor #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to update vendor: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to update vendor'));
         }
     }
 
@@ -140,7 +134,7 @@ class VendorController extends Controller
                 'exception' => $e,
             ]);
 
-            return back()->with('error', 'Failed to delete vendor: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to delete vendor'));
         }
     }
 }

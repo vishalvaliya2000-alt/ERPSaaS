@@ -108,7 +108,7 @@
                     @if($s->customer && $s->customer->primary_phone)
                         <a
                             href="https://wa.me/{{ preg_replace('/[^0-9]/', '', $s->customer->primary_phone) }}?text={{ urlencode('Hi ' . ($s->customer->primary_contact_person ?: 'Sir') . ', this is ' . ($currentUser?->first_name ?? 'our team') . ' from ' . ($currentTenant->name ?? config('app.name', 'ERPSaaS')) . '. Following up regarding your sample evaluation of ' . $s->product->product_name . ' (AWB: ' . $s->awb_number . '). Please share your feedback.') }}"
-                            target="_blank"
+                            target="_blank" rel="noopener noreferrer"
                             class="px-3.5 py-1.5 rounded-lg text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200"
                         >
                             💬 WhatsApp Feedback

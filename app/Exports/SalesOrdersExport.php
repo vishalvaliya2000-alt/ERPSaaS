@@ -2,36 +2,42 @@
 
 namespace App\Exports;
 
-use App\Models\SalesOrder;
-use Maatwebsite\Excel\Concerns\FromArray;
+use App\Models\SalesOrderItem;
+use Illuminate\Database\Eloquent\Builder;
+use Maatwebsite\Excel\Concerns\FromQuery;
+use Maatwebsite\Excel\Concerns\WithCustomChunkSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
+use Maatwebsite\Excel\Concerns\WithMapping;
 use Maatwebsite\Excel\Concerns\WithTitle;
 
-class SalesOrdersExport implements FromArray, WithHeadings, WithTitle
+class SalesOrdersExport implements FromQuery, WithCustomChunkSize, WithHeadings, WithMapping, WithTitle
 {
-    public function array(): array
+    public function query(): Builder
     {
-        $rows = [];
-        $orders = SalesOrder::with(['customer', 'items.product'])->get();
+        return SalesOrderItem::with(['salesOrder.customer', 'product'])->orderBy('id');
+    }
 
-        foreach ($orders as $so) {
-            foreach ($so->items as $it) {
-                $rows[] = [
-                    sanitizeExcelCell($so->order_number),
-                    $so->order_date ? $so->order_date->format('Y-m-d') : '',
-                    sanitizeExcelCell($so->customer->company_name ?? ''),
-                    sanitizeExcelCell($it->product->product_name ?? ''),
-                    (float) $it->order_qty,
-                    (float) $it->rate,
-                    (float) $it->order_value,
-                    (float) $it->shipped_qty,
-                    (float) $it->balance_qty,
-                    sanitizeExcelCell($it->status),
-                ];
-            }
-        }
+    public function chunkSize(): int
+    {
+        return 500;
+    }
 
-        return $rows;
+    public function map(mixed $item): array
+    {
+        $so = $item->salesOrder;
+
+        return [
+            sanitizeExcelCell($so?->order_number ?? ''),
+            $so?->order_date ? $so->order_date->format('Y-m-d') : '',
+            sanitizeExcelCell($so?->customer?->company_name ?? ''),
+            sanitizeExcelCell($item->product?->product_name ?? ''),
+            (float) $item->order_qty,
+            (float) $item->rate,
+            (float) $item->order_value,
+            (float) $item->shipped_qty,
+            (float) $item->balance_qty,
+            sanitizeExcelCell($item->status),
+        ];
     }
 
     public function headings(): array

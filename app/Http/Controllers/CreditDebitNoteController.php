@@ -53,6 +53,10 @@ class CreditDebitNoteController extends Controller
             $query->where('status', $status);
         }
 
+        if (! empty($customerId)) {
+            $query->where('customer_id', (int) $customerId);
+        }
+
         $notes = $query->paginate(25)->withQueryString();
 
         // Calculate KPI summaries
@@ -363,19 +367,16 @@ class CreditDebitNoteController extends Controller
                 ->with('success', "✓ {$note->type_label} '{$note->note_number}' created successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to create Credit/Debit Note: '.$e->getMessage(), [
-                'trace' => $e->getTraceAsString(),
-                'request' => $request->all(),
-            ]);
+            Log::error('Failed to create Credit/Debit Note: '.$e->getMessage(), $this->safeRequestLogContext($request));
 
             if ($request->wantsJson() || $request->ajax()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Failed to create note: '.$e->getMessage(),
+                    'message' => $this->safeExceptionMessage($e, 'Failed to create note'),
                 ], 500);
             }
 
-            return back()->withInput()->with('error', 'Failed to create note: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to create note'));
         }
     }
 
@@ -472,7 +473,7 @@ class CreditDebitNoteController extends Controller
             DB::rollBack();
             Log::error("Failed to cancel note #{$id}: ".$e->getMessage());
 
-            return back()->with('error', 'Failed to cancel note: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to cancel note'));
         }
     }
 }

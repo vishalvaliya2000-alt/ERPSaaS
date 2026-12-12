@@ -89,12 +89,9 @@ class ProductionController extends Controller
             return redirect()->route('production.index')->with('success', "Batch {$batchNo} ({$batch->batch_qty} KG) registered and added to stock!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to create production batch: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error('Failed to create production batch: '.$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to register batch: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to register batch'));
         }
     }
 }

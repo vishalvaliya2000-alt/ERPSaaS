@@ -70,7 +70,8 @@ grep -q "^DB_CONNECTION=" /var/www/html/.env && sed -i "s|^DB_CONNECTION=.*|DB_C
 mkdir -p /var/www/html/storage/framework/{sessions,views,cache,data} /var/www/html/storage/logs /var/www/html/storage/app/public /var/www/html/storage/app/private /var/www/html/database
 touch /var/www/html/database/database.sqlite
 chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database
-chmod -R 777 /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database
+chmod -R 775 /var/www/html/storage /var/www/html/bootstrap/cache /var/www/html/database
+chmod 664 /var/www/html/database/database.sqlite
 
 # 6. Storage symlink (refuse to expose storage/app/public if non-logo/non-temp confidential files remain)
 PUBLIC_STORAGE_DIR="/var/www/html/storage/app/public"

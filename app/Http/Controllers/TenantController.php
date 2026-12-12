@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rules\Password;
 use Spatie\Permission\Models\Role;
 
 class TenantController extends Controller
@@ -127,12 +128,9 @@ class TenantController extends Controller
             return back()->with('success', "✓ Organization profile, logo & brand theme updated for {$tenant->name}!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to update tenant settings: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->except(['logo']),
-            ]);
+            Log::error('Failed to update tenant settings: '.$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to update organization settings: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to update organization settings'));
         }
     }
 
@@ -165,19 +163,20 @@ class TenantController extends Controller
             'email' => 'required|email|max:150|unique:users,email',
             'phone' => 'nullable|string|max:30',
             'role' => 'required|in:OWNER,ADMIN,MANAGING_DIRECTOR,SALES,DISPATCH,ACCOUNTS,VIEWER',
-            'password' => 'required|min:6',
+            'password' => ['required', 'string', Password::default()],
         ]);
 
         Gate::authorize('inviteRole', [$tenant, $validated['role']]);
 
         DB::beginTransaction();
         try {
-            $user = User::create([
-                'tenant_id' => $tenant->id,
+            $user = User::provision([
                 'name' => trim($validated['first_name'].' '.$validated['last_name']),
                 'email' => strtolower($validated['email']),
                 'phone' => $validated['phone'] ?? null,
                 'password' => Hash::make($validated['password']),
+            ], [
+                'tenant_id' => $tenant->id,
                 'role' => $validated['role'],
                 'is_active' => true,
             ]);
@@ -196,12 +195,9 @@ class TenantController extends Controller
             return back()->with('success', "✓ Team member {$user->name} created for {$tenant->name} with role {$validated['role']}!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to invite team member: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->except(['password']),
-            ]);
+            Log::error('Failed to invite team member: '.$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to add team member: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to add team member'));
         }
     }
 
@@ -236,7 +232,7 @@ class TenantController extends Controller
                 'exception' => $e,
             ]);
 
-            return back()->with('error', 'Failed to remove team member: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to remove team member'));
         }
     }
 

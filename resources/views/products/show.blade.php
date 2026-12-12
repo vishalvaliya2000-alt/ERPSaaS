@@ -341,7 +341,7 @@
                 </div>
 
                 <div class="flex items-center gap-2">
-                    <a href="{{ route('products.documents.shared', $share->share_token) }}" target="_blank"
+                    <a href="{{ route('products.documents.shared', $share->share_token) }}" target="_blank" rel="noopener noreferrer"
                         class="px-3 py-1 bg-neutral-100 hover:bg-neutral-200 text-neutral-800 font-bold rounded-lg text-xs">
                         Open Portal ↗
                     </a>

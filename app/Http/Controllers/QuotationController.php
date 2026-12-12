@@ -146,12 +146,9 @@ class QuotationController extends Controller
             return redirect()->route('quotations.show', $quotation->id)->with('success', "✓ Quotation {$quotation->quotation_number} generated successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to generate quotation: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error('Failed to generate quotation: '.$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to generate quotation: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to generate quotation'));
         }
     }
 
@@ -180,12 +177,9 @@ class QuotationController extends Controller
             return back()->with('success', "✓ Quotation {$quotation->quotation_number} updated successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to update quotation #{$id}: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Failed to update quotation #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to update quotation: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to update quotation'));
         }
     }
 
@@ -209,7 +203,7 @@ class QuotationController extends Controller
                 'exception' => $e,
             ]);
 
-            return back()->with('error', 'Failed to delete quotation: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to delete quotation'));
         }
     }
 
@@ -310,7 +304,7 @@ class QuotationController extends Controller
                 'customer_id' => $customerId,
             ]);
 
-            return back()->with('error', 'Failed to convert quotation to order: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to convert quotation to order'));
         }
     }
 }

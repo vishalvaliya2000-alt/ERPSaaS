@@ -200,11 +200,11 @@
                         <div class="min-w-0">
                             <div class="flex items-center gap-1.5 flex-wrap">
                                 <span class="font-mono font-black text-sm text-neutral-900 block truncate">{{ $inv->invoice_number }}</span>
-                                <a href="{{ route('invoices.pdf', $inv->id) }}" target="_blank" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#091315] text-[#D7FF53] hover:bg-black transition-colors" title="Download Official Tax Invoice PDF">
+                                <a href="{{ route('invoices.pdf', $inv->id) }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#091315] text-[#D7FF53] hover:bg-black transition-colors" title="Download Official Tax Invoice PDF">
                                     📄 PDF
                                 </a>
                                 @if($inv->documents->isNotEmpty() && $inv->documents->first()?->id)
-                                    <a href="{{ route('documents.preview', $inv->documents->first()->id) }}" target="_blank" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors" title="View Supporting Document">
+                                    <a href="{{ route('documents.preview', $inv->documents->first()->id) }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors" title="View Supporting Document">
                                         📎 Doc
                                     </a>
                                 @endif
@@ -373,7 +373,7 @@
                     <div class="flex items-center gap-1.5">
                         <a
                             href="{{ route('invoices.pdf', $inv->id) }}"
-                            target="_blank"
+                            target="_blank" rel="noopener noreferrer"
                             class="px-2.5 py-1.5 rounded-full text-xs font-bold text-neutral-800 bg-white hover:bg-neutral-100 border border-neutral-200/80 shadow-2xs transition-colors flex items-center gap-1"
                             title="Download Tax Invoice PDF"
                         >
@@ -462,11 +462,11 @@
                             <td class="py-3.5 px-4 whitespace-nowrap">
                                 <div class="flex items-center gap-1.5">
                                     <span class="font-mono font-black text-neutral-900 text-xs">{{ $inv->invoice_number }}</span>
-                                    <a href="{{ route('invoices.pdf', $inv->id) }}" target="_blank" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#091315] text-[#D7FF53] hover:bg-black transition-colors" title="Official Tax Invoice PDF">
+                                    <a href="{{ route('invoices.pdf', $inv->id) }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#091315] text-[#D7FF53] hover:bg-black transition-colors" title="Official Tax Invoice PDF">
                                         📄 PDF
                                     </a>
                                     @if($inv->documents->isNotEmpty() && $inv->documents->first()?->id)
-                                        <a href="{{ route('documents.preview', $inv->documents->first()->id) }}" target="_blank" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors" title="Supporting Document">
+                                        <a href="{{ route('documents.preview', $inv->documents->first()->id) }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors" title="Supporting Document">
                                             📎
                                         </a>
                                     @endif
@@ -586,7 +586,7 @@
                                 <div class="flex items-center justify-center gap-1.5">
                                     <a
                                         href="{{ route('invoices.pdf', $inv->id) }}"
-                                        target="_blank"
+                                        target="_blank" rel="noopener noreferrer"
                                         class="p-1.5 rounded-full text-neutral-700 hover:bg-neutral-100 border border-neutral-200/80 text-xs font-bold cursor-pointer transition-colors"
                                         title="Download Tax Invoice PDF"
                                     >
@@ -1360,7 +1360,7 @@
                 }
             })(),
             filterStatus: 'ALL',
-            searchQuery: '',
+            searchQuery: @js((string) request('q', '')),
             isNewInvoiceOpen: false,
             isNewReceiptOpen: false,
             isEditModalOpen: false,

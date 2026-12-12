@@ -5,17 +5,23 @@ declare(strict_types=1);
 namespace App\Exports;
 
 use App\Models\Customer;
-use Illuminate\Support\Enumerable;
-use Maatwebsite\Excel\Concerns\FromCollection;
+use Illuminate\Database\Eloquent\Builder;
+use Maatwebsite\Excel\Concerns\FromQuery;
+use Maatwebsite\Excel\Concerns\WithCustomChunkSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
 use Maatwebsite\Excel\Concerns\WithTitle;
 
-class CustomersExport implements FromCollection, WithHeadings, WithMapping, WithTitle
+class CustomersExport implements FromQuery, WithCustomChunkSize, WithHeadings, WithMapping, WithTitle
 {
-    public function collection(): Enumerable
+    public function query(): Builder
     {
-        return Customer::all();
+        return Customer::query()->orderBy('id');
+    }
+
+    public function chunkSize(): int
+    {
+        return 500;
     }
 
     public function headings(): array

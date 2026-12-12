@@ -13,10 +13,10 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Response;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Symfony\Component\HttpFoundation\HeaderUtils;
 use ZipArchive;
 
 class ProductDocumentController extends Controller
@@ -140,7 +140,7 @@ class ProductDocumentController extends Controller
                 }
 
                 $originalName = $file->getClientOriginalName();
-                $extension = $file->getClientOriginalExtension();
+                $extension = $file->extension() ?: $file->getClientOriginalExtension();
                 $mimeType = $file->getMimeType();
                 $fileSize = $file->getSize();
 
@@ -196,11 +196,11 @@ class ProductDocumentController extends Controller
             if ($request->wantsJson() || $request->ajax()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Failed to upload photos: '.$e->getMessage(),
+                    'message' => $this->safeExceptionMessage($e, 'Failed to upload photos'),
                 ], 422);
             }
 
-            return back()->with('error', 'Failed to upload photos: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to upload photos'));
         }
     }
 
@@ -235,7 +235,7 @@ class ProductDocumentController extends Controller
 
         $file = $request->file('file') ?: $request->file('document');
         $originalName = $file->getClientOriginalName();
-        $extension = $file->getClientOriginalExtension();
+        $extension = $file->extension() ?: $file->getClientOriginalExtension();
         $mimeType = $file->getMimeType();
         $fileSize = $file->getSize();
 
@@ -307,11 +307,11 @@ class ProductDocumentController extends Controller
             if ($request->wantsJson() || $request->ajax()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Failed to upload document: '.$e->getMessage(),
+                    'message' => $this->safeExceptionMessage($e, 'Failed to upload document'),
                 ], 422);
             }
 
-            return back()->with('error', 'Failed to upload document: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to upload document'));
         }
     }
 
@@ -345,7 +345,7 @@ class ProductDocumentController extends Controller
         } catch (\Throwable $e) {
             DB::rollBack();
 
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
+            return response()->json(['success' => false, 'message' => $this->safeExceptionMessage($e, 'Failed to update primary photo')], 500);
         }
     }
 
@@ -357,16 +357,25 @@ class ProductDocumentController extends Controller
         $tenantId = $this->authorizeEffectiveRoles('SALES', 'Unauthorized: You do not have permission to reorder product photos.');
         $product = Product::findOrFail($productId);
         $this->assertSameTenant($product, $tenantId);
-        $photoIds = $request->input('photo_ids', []);
 
-        if (! is_array($photoIds) || empty($photoIds)) {
-            return response()->json(['success' => false, 'message' => 'Invalid photo IDs.'], 422);
-        }
+        $validated = $request->validate([
+            'photo_ids' => 'required|array|min:1',
+            'photo_ids.*' => [
+                'integer',
+                Rule::exists('product_documents', 'id')->where(
+                    fn ($q) => $q->where('tenant_id', $tenantId)
+                        ->where('product_id', $product->id)
+                        ->where('document_type', ProductDocument::TYPE_PHOTO)
+                ),
+            ],
+        ]);
+        $photoIds = $validated['photo_ids'];
 
         DB::beginTransaction();
         try {
             foreach ($photoIds as $order => $id) {
-                ProductDocument::where('product_id', $product->id)
+                ProductDocument::where('tenant_id', $tenantId)
+                    ->where('product_id', $product->id)
                     ->where('document_type', ProductDocument::TYPE_PHOTO)
                     ->where('id', $id)
                     ->update(['sort_order' => (int) $order]);
@@ -377,7 +386,7 @@ class ProductDocumentController extends Controller
         } catch (\Throwable $e) {
             DB::rollBack();
 
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
+            return response()->json(['success' => false, 'message' => $this->safeExceptionMessage($e, 'Failed to reorder photos')], 500);
         }
     }
 
@@ -413,7 +422,7 @@ class ProductDocumentController extends Controller
         } catch (\Throwable $e) {
             DB::rollBack();
 
-            return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
+            return response()->json(['success' => false, 'message' => $this->safeExceptionMessage($e, 'Failed to update latest version flag')], 500);
         }
     }
 
@@ -427,19 +436,7 @@ class ProductDocumentController extends Controller
         $this->assertSameTenant($product, $tenantId);
         $doc = ProductDocument::where('tenant_id', $tenantId)->where('product_id', $product->id)->findOrFail($docId);
 
-        $disk = $this->getStorageDisk($doc->file_path);
-        if (! Storage::disk($disk)->exists($doc->file_path)) {
-            abort(404, 'File not found on storage.');
-        }
-
-        $mimeType = $doc->mime_type ?: Storage::disk($disk)->mimeType($doc->file_path) ?: 'application/octet-stream';
-        $fileContent = Storage::disk($disk)->get($doc->file_path);
-
-        return Response::make($fileContent, 200, [
-            'Content-Type' => $mimeType,
-            'Content-Disposition' => 'inline; filename="'.addslashes($doc->file_name).'"',
-            'Cache-Control' => 'private, max-age=86400',
-        ]);
+        return $this->streamInlineDocument($doc);
     }
 
     /**
@@ -475,51 +472,9 @@ class ProductDocumentController extends Controller
             return back()->with('error', 'No documents available to download.');
         }
 
-        $disk = $this->getStorageDisk();
         $zipFileName = Str::slug($product->product_code ?: $product->product_name).'_Documents_'.date('Ymd').'.zip';
-        $tempZipPath = tempnam(sys_get_temp_dir(), 'zip_');
 
-        $zip = new ZipArchive;
-        if ($zip->open($tempZipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-            abort(500, 'Could not create ZIP file.');
-        }
-
-        $addedNames = [];
-        foreach ($docs as $doc) {
-            $docDisk = $this->getStorageDisk($doc->file_path);
-            if (Storage::disk($docDisk)->exists($doc->file_path)) {
-                $content = Storage::disk($docDisk)->get($doc->file_path);
-
-                // Group inside folders in the ZIP: Photos, COA, Specifications, MSDS, Other
-                $folder = match ($doc->document_type) {
-                    ProductDocument::TYPE_PHOTO => 'Photos',
-                    ProductDocument::TYPE_COA => 'COA',
-                    ProductDocument::TYPE_SPECIFICATION => 'Specifications',
-                    ProductDocument::TYPE_MSDS => 'MSDS',
-                    default => 'Other_Documents',
-                };
-
-                $filename = $this->sanitizeZipFilename($doc->file_name, (int) $doc->id);
-                $zipEntryName = "{$folder}/{$filename}";
-
-                // Prevent duplicate filenames in same zip folder
-                $counter = 1;
-                while (in_array($zipEntryName, $addedNames)) {
-                    $pi = pathinfo($filename);
-                    $nameOnly = $pi['filename'];
-                    $ext = ! empty($pi['extension']) ? '.'.$pi['extension'] : '';
-                    $zipEntryName = "{$folder}/{$nameOnly}_{$counter}{$ext}";
-                    $counter++;
-                }
-
-                $addedNames[] = $zipEntryName;
-                $zip->addFromString($zipEntryName, $content);
-            }
-        }
-
-        $zip->close();
-
-        return response()->download($tempZipPath, $zipFileName)->deleteFileAfterSend(true);
+        return $this->buildDocumentsZipDownload($docs, $zipFileName, 'zip_');
     }
 
     /**
@@ -574,10 +529,10 @@ class ProductDocumentController extends Controller
             Log::error('Failed to delete product document: '.$e->getMessage());
 
             if (request()->wantsJson() || request()->ajax()) {
-                return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
+                return response()->json(['success' => false, 'message' => $this->safeExceptionMessage($e, 'Failed to delete document')], 500);
             }
 
-            return back()->with('error', 'Failed to delete document: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to delete document'));
         }
     }
 
@@ -798,7 +753,7 @@ class ProductDocumentController extends Controller
                 abort(403, 'Password required.');
             }
 
-            if (! empty($share->selected_document_ids) && ! in_array((int) $docId, $share->selected_document_ids)) {
+            if (is_array($share->selected_document_ids) && ! in_array((int) $docId, $share->selected_document_ids, true)) {
                 abort(403, 'Document not included in this share.');
             }
 
@@ -829,25 +784,13 @@ class ProductDocumentController extends Controller
                 abort(403, 'Password required.');
             }
 
-            if (! empty($share->selected_document_ids) && ! in_array((int) $docId, $share->selected_document_ids)) {
+            if (is_array($share->selected_document_ids) && ! in_array((int) $docId, $share->selected_document_ids, true)) {
                 abort(403, 'Document not included in this share.');
             }
 
             $doc = ProductDocument::where('product_id', $share->product_id)->findOrFail($docId);
-            $disk = $this->getStorageDisk($doc->file_path);
 
-            if (! Storage::disk($disk)->exists($doc->file_path)) {
-                abort(404, 'File not found on storage.');
-            }
-
-            $mimeType = $doc->mime_type ?: Storage::disk($disk)->mimeType($doc->file_path) ?: 'application/octet-stream';
-            $fileContent = Storage::disk($disk)->get($doc->file_path);
-
-            return Response::make($fileContent, 200, [
-                'Content-Type' => $mimeType,
-                'Content-Disposition' => 'inline; filename="'.addslashes($doc->file_name).'"',
-                'Cache-Control' => 'private, max-age=86400',
-            ]);
+            return $this->streamInlineDocument($doc);
         });
     }
 
@@ -876,48 +819,116 @@ class ProductDocumentController extends Controller
             }
 
             $zipFileName = Str::slug($product->product_code ?: $product->product_name).'_Documentation.zip';
-            $tempZipPath = tempnam(sys_get_temp_dir(), 'shared_zip_');
 
-            $zip = new ZipArchive;
-            if ($zip->open($tempZipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
-                abort(500, 'Could not create ZIP file.');
+            return $this->buildDocumentsZipDownload($docs, $zipFileName, 'shared_zip_');
+        });
+    }
+
+    /**
+     * Stream an authorized product document inline without loading the full file into memory.
+     */
+    private function streamInlineDocument(ProductDocument $doc)
+    {
+        $disk = $this->getStorageDisk($doc->file_path);
+        if (! Storage::disk($disk)->exists($doc->file_path)) {
+            abort(404, 'File not found on storage.');
+        }
+
+        $mimeType = $doc->mime_type ?: Storage::disk($disk)->mimeType($doc->file_path) ?: 'application/octet-stream';
+        $stream = Storage::disk($disk)->readStream($doc->file_path);
+        if (! is_resource($stream)) {
+            abort(404, 'File not found on storage.');
+        }
+
+        $fallbackName = $this->sanitizeZipFilename($doc->file_name, (int) $doc->id);
+        $displayName = basename(str_replace('\\', '/', trim((string) ($doc->file_name ?: $fallbackName)))) ?: $fallbackName;
+        $disposition = HeaderUtils::makeDisposition(HeaderUtils::DISPOSITION_INLINE, $displayName, $fallbackName);
+
+        return response()->stream(function () use ($stream) {
+            fpassthru($stream);
+            if (is_resource($stream)) {
+                fclose($stream);
             }
+        }, 200, [
+            'Content-Type' => $mimeType,
+            'Content-Disposition' => $disposition,
+            'Cache-Control' => 'private, max-age=86400',
+        ]);
+    }
 
+    /**
+     * Assemble a ZIP archive using streamed temporary files to avoid loading multiple large documents into PHP heap.
+     *
+     * @param  iterable<int, ProductDocument>  $docs
+     */
+    private function buildDocumentsZipDownload(iterable $docs, string $zipFileName, string $tempPrefix)
+    {
+        $tempZipPath = tempnam(sys_get_temp_dir(), $tempPrefix);
+        $entryTempFiles = [];
+
+        $zip = new ZipArchive;
+        if ($zip->open($tempZipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            @unlink($tempZipPath);
+            abort(500, 'Could not create ZIP file.');
+        }
+
+        try {
             $addedNames = [];
             foreach ($docs as $doc) {
                 $docDisk = $this->getStorageDisk($doc->file_path);
-                if (Storage::disk($docDisk)->exists($doc->file_path)) {
-                    $content = Storage::disk($docDisk)->get($doc->file_path);
-
-                    $folder = match ($doc->document_type) {
-                        ProductDocument::TYPE_PHOTO => 'Photos',
-                        ProductDocument::TYPE_COA => 'COA',
-                        ProductDocument::TYPE_SPECIFICATION => 'Specifications',
-                        ProductDocument::TYPE_MSDS => 'MSDS',
-                        default => 'Other_Documents',
-                    };
-
-                    $filename = $this->sanitizeZipFilename($doc->file_name, (int) $doc->id);
-                    $zipEntryName = "{$folder}/{$filename}";
-
-                    $counter = 1;
-                    while (in_array($zipEntryName, $addedNames)) {
-                        $pi = pathinfo($filename);
-                        $nameOnly = $pi['filename'];
-                        $ext = ! empty($pi['extension']) ? '.'.$pi['extension'] : '';
-                        $zipEntryName = "{$folder}/{$nameOnly}_{$counter}{$ext}";
-                        $counter++;
-                    }
-
-                    $addedNames[] = $zipEntryName;
-                    $zip->addFromString($zipEntryName, $content);
+                if (! Storage::disk($docDisk)->exists($doc->file_path)) {
+                    continue;
                 }
+
+                $readStream = Storage::disk($docDisk)->readStream($doc->file_path);
+                if (! is_resource($readStream)) {
+                    continue;
+                }
+
+                $entryTmp = tempnam(sys_get_temp_dir(), 'zip_entry_');
+                $entryTempFiles[] = $entryTmp;
+                $writeStream = fopen($entryTmp, 'wb');
+                if ($writeStream === false) {
+                    fclose($readStream);
+                    abort(500, 'Could not prepare archive entry.');
+                }
+
+                stream_copy_to_stream($readStream, $writeStream);
+                fclose($readStream);
+                fclose($writeStream);
+
+                $folder = match ($doc->document_type) {
+                    ProductDocument::TYPE_PHOTO => 'Photos',
+                    ProductDocument::TYPE_COA => 'COA',
+                    ProductDocument::TYPE_SPECIFICATION => 'Specifications',
+                    ProductDocument::TYPE_MSDS => 'MSDS',
+                    default => 'Other_Documents',
+                };
+
+                $filename = $this->sanitizeZipFilename($doc->file_name, (int) $doc->id);
+                $zipEntryName = "{$folder}/{$filename}";
+
+                $counter = 1;
+                while (in_array($zipEntryName, $addedNames, true)) {
+                    $pi = pathinfo($filename);
+                    $nameOnly = $pi['filename'];
+                    $ext = ! empty($pi['extension']) ? '.'.$pi['extension'] : '';
+                    $zipEntryName = "{$folder}/{$nameOnly}_{$counter}{$ext}";
+                    $counter++;
+                }
+
+                $addedNames[] = $zipEntryName;
+                $zip->addFile($entryTmp, $zipEntryName);
             }
 
             $zip->close();
+        } finally {
+            foreach ($entryTempFiles as $entryTmp) {
+                @unlink($entryTmp);
+            }
+        }
 
-            return response()->download($tempZipPath, $zipFileName)->deleteFileAfterSend(true);
-        });
+        return response()->download($tempZipPath, $zipFileName)->deleteFileAfterSend(true);
     }
 
     private function sanitizeZipFilename(?string $filename, int $fallbackId): string

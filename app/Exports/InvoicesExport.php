@@ -5,17 +5,23 @@ declare(strict_types=1);
 namespace App\Exports;
 
 use App\Models\Invoice;
-use Illuminate\Support\Enumerable;
-use Maatwebsite\Excel\Concerns\FromCollection;
+use Illuminate\Database\Eloquent\Builder;
+use Maatwebsite\Excel\Concerns\FromQuery;
+use Maatwebsite\Excel\Concerns\WithCustomChunkSize;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
 use Maatwebsite\Excel\Concerns\WithTitle;
 
-class InvoicesExport implements FromCollection, WithHeadings, WithMapping, WithTitle
+class InvoicesExport implements FromQuery, WithCustomChunkSize, WithHeadings, WithMapping, WithTitle
 {
-    public function collection(): Enumerable
+    public function query(): Builder
     {
-        return Invoice::with(['customer', 'creditDebitNotes'])->get();
+        return Invoice::with(['customer', 'creditDebitNotes'])->orderBy('id');
+    }
+
+    public function chunkSize(): int
+    {
+        return 500;
     }
 
     public function headings(): array

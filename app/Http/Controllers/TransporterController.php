@@ -50,12 +50,9 @@ class TransporterController extends Controller
             return back()->with('success', "✓ Transporter '{$transporter->transporter_name}' added successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to create transporter: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error('Failed to create transporter: '.$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to add transporter: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to add transporter'));
         }
     }
 
@@ -83,12 +80,9 @@ class TransporterController extends Controller
             return back()->with('success', "✓ Transporter '{$transporter->transporter_name}' updated successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to update transporter #{$id}: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Failed to update transporter #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to update transporter: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to update transporter'));
         }
     }
 
@@ -111,7 +105,7 @@ class TransporterController extends Controller
                 'exception' => $e,
             ]);
 
-            return back()->with('error', 'Failed to delete transporter: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to delete transporter'));
         }
     }
 }

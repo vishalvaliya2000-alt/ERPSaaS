@@ -98,15 +98,12 @@ class TaskController extends Controller
             abort(404);
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to create task: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error('Failed to create task: '.$e->getMessage(), $this->safeRequestLogContext($request));
             if ($request->wantsJson()) {
-                return response()->json(['success' => false, 'message' => 'Failed to schedule task: '.$e->getMessage()], 500);
+                return response()->json(['success' => false, 'message' => $this->safeExceptionMessage($e, 'Failed to schedule task')], 500);
             }
 
-            return back()->withInput()->with('error', 'Failed to schedule task: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to schedule task'));
         }
     }
 
@@ -266,15 +263,12 @@ class TaskController extends Controller
             abort(404);
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to complete task #{$id}: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Failed to complete task #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
             if ($request->wantsJson()) {
-                return response()->json(['success' => false, 'message' => 'Failed to complete task: '.$e->getMessage()], 500);
+                return response()->json(['success' => false, 'message' => $this->safeExceptionMessage($e, 'Failed to complete task')], 500);
             }
 
-            return back()->with('error', 'Failed to complete task: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to complete task'));
         }
     }
 }

@@ -10,6 +10,7 @@ use App\Models\SalesOrder;
 use Carbon\Carbon;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 
 class DocumentParserService
@@ -21,7 +22,7 @@ class DocumentParserService
     {
         $tenantId = $tenantId ?: TenantManager::getTenantId();
         $mime = $file->getMimeType();
-        $ext = strtolower($file->getClientOriginalExtension());
+        $ext = strtolower($file->extension() ?: $file->getClientOriginalExtension());
         $originalName = $file->getClientOriginalName();
 
         // 1. Extract raw text from file
@@ -256,7 +257,7 @@ class DocumentParserService
             default => 'DOC',
         };
 
-        return $prefix.'-'.date('Ymd').'-'.rand(100, 999);
+        return $prefix.'-'.date('Ymd').'-'.Str::upper(Str::random(4));
     }
 
     /**

@@ -106,7 +106,7 @@ class DocumentController extends Controller
         try {
             $file = $request->file('file');
             $originalName = $file->getClientOriginalName();
-            $ext = $file->getClientOriginalExtension();
+            $ext = $file->extension() ?: $file->getClientOriginalExtension();
             $safeDocNum = Str::slug($validated['document_number'], '_');
             $storageFilename = "doc_{$tenantId}_{$validated['document_type']}_{$safeDocNum}_".time().'.'.$ext;
 
@@ -209,18 +209,15 @@ class DocumentController extends Controller
 
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to save document: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->except(['file']),
-            ]);
+            Log::error('Failed to save document: '.$e->getMessage(), $this->safeRequestLogContext($request));
             if ($request->wantsJson()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Failed to save document: '.$e->getMessage(),
+                    'message' => $this->safeExceptionMessage($e, 'Failed to save document'),
                 ], 500);
             }
 
-            return back()->with('error', 'Failed to save document: '.$e->getMessage())->withInput();
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to save document'))->withInput();
         }
     }
 
@@ -361,7 +358,7 @@ class DocumentController extends Controller
 
         $file = $request->file('file');
         $originalName = $file->getClientOriginalName();
-        $ext = $file->getClientOriginalExtension();
+        $ext = $file->extension() ?: $file->getClientOriginalExtension();
         $nextVersion = $doc->current_version + 1;
         $safeDocNum = Str::slug($doc->document_number, '_');
         $storageFilename = "doc_{$tenantId}_{$doc->document_type}_{$safeDocNum}_v{$nextVersion}_".time().'.'.$ext;
@@ -398,7 +395,7 @@ class DocumentController extends Controller
                 'exception' => $e,
             ]);
 
-            return back()->with('error', 'Failed to upload new version: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to upload new version'));
         }
     }
 
@@ -435,7 +432,7 @@ class DocumentController extends Controller
                 'exception' => $e,
             ]);
 
-            return back()->with('error', 'Failed to delete document: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to delete document'));
         }
     }
 
@@ -445,9 +442,17 @@ class DocumentController extends Controller
     public function checkDuplicate(Request $request)
     {
         $tenantId = $this->requireTenantContext();
-        $type = $request->query('type', $request->query('document_type', 'PO'));
-        $number = trim($request->query('number', $request->query('document_number', '')));
-        $customerId = $request->query('customer_id') ? (int) $request->query('customer_id') : null;
+        $validated = $request->validate([
+            'type' => 'nullable|string|in:PO,INVOICE,LR,QUOTATION,SAMPLE,DOC,OTHER',
+            'document_type' => 'nullable|string|in:PO,INVOICE,LR,QUOTATION,SAMPLE,DOC,OTHER',
+            'number' => 'nullable|string|max:120',
+            'document_number' => 'nullable|string|max:120',
+            'customer_id' => ['nullable', 'integer', $this->tenantExists('customers')],
+        ]);
+
+        $type = $validated['type'] ?? ($validated['document_type'] ?? 'PO');
+        $number = trim((string) ($validated['number'] ?? ($validated['document_number'] ?? '')));
+        $customerId = isset($validated['customer_id']) ? (int) $validated['customer_id'] : null;
 
         $dup = $this->parser->checkDuplicate($type, $number, $customerId, $tenantId);
 

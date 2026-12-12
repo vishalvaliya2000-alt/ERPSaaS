@@ -229,12 +229,9 @@ class CustomerController extends Controller
             return redirect()->route('customers.show', $customer->id)->with('success', "✓ Customer '{$customer->company_name}' created successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to create customer: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->except(['password']),
-            ]);
+            Log::error('Failed to create customer: '.$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to create customer: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to create customer'));
         }
     }
 
@@ -271,12 +268,9 @@ class CustomerController extends Controller
             return back()->with('success', "✓ Customer '{$customer->company_name}' updated successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to update customer #{$id}: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Failed to update customer #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to update customer: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to update customer'));
         }
     }
 
@@ -348,7 +342,7 @@ class CustomerController extends Controller
                 'exception' => $e,
             ]);
 
-            return back()->with('error', 'Failed to delete customer: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to delete customer'));
         }
     }
 }

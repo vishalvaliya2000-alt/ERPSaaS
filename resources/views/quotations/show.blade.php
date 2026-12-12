@@ -31,7 +31,7 @@
             </button>
             <a
                 href="https://wa.me/{{ preg_replace('/[^0-9]/', '', $quotation->recipient_phone ?: '919825088990') }}?text={{ urlencode('Hi ' . ($quotation->recipient_name ?: 'Sir') . ', please find attached formal quotation ' . $quotation->quotation_number . ' from ' . ($currentTenant->name ?? config('app.name', 'ERPSaaS')) . ' for total ' . formatINR($quotation->total_amount) . '. Looking forward to your purchase order confirmation.') }}"
-                target="_blank"
+                target="_blank" rel="noopener noreferrer"
                 class="px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 shadow-xs cursor-pointer"
             >
                 💬 Share on WhatsApp

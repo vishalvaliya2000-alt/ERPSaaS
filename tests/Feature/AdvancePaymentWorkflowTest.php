@@ -15,15 +15,17 @@ beforeEach(function () {
         ['name' => 'Advance Test Tenant']
     );
 
-    $this->user = User::firstOrCreate(
-        ['email' => 'test_advance_user@example.com'],
-        [
+    $this->user = User::where('email', 'test_advance_user@example.com')->first();
+    if (! $this->user) {
+        $this->user = User::provision([
             'name' => 'Advance Test Manager',
+            'email' => 'test_advance_user@example.com',
             'password' => bcrypt('password123'),
+        ], [
             'tenant_id' => $this->tenant->id,
             'role' => 'ADMIN',
-        ]
-    );
+        ]);
+    }
     $this->user->syncRoles(['ADMIN']);
 
     TenantManager::setTenant($this->tenant);

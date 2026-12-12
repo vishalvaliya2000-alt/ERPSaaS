@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rules\Password;
 use Spatie\Permission\Models\Role;
 
 class AuthController extends Controller
@@ -68,7 +69,7 @@ class AuthController extends Controller
             'name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'email', 'max:150', 'unique:users,email'],
             'phone' => ['required', 'string', 'max:20'],
-            'password' => ['required', 'string', 'min:6', 'confirmed'],
+            'password' => ['required', 'string', Password::default(), 'confirmed'],
             'company_name' => ['required', 'string', 'max:150'],
             'industry' => ['required', 'string', 'max:100'],
             'state' => ['nullable', 'string', 'max:100'],
@@ -104,14 +105,15 @@ class AuthController extends Controller
         ]);
 
         // 2. Create User Account for Business Owner
-        $user = User::create([
-            'tenant_id' => $tenant->id,
+        $user = User::provision([
             'name' => trim($validated['name']),
             'email' => strtolower(trim($validated['email'])),
             'phone' => trim($validated['phone']),
             'password' => Hash::make($validated['password']),
-            'role' => 'OWNER',
             'designation' => 'Business Owner / Managing Director',
+        ], [
+            'tenant_id' => $tenant->id,
+            'role' => 'OWNER',
             'is_active' => true,
         ]);
 
@@ -173,12 +175,13 @@ class AuthController extends Controller
 
         $validated = $request->validate([
             'current_password' => ['required', 'current_password'],
-            'password' => ['required', 'string', 'min:6', 'confirmed'],
+            'password' => ['required', 'string', Password::default(), 'confirmed'],
         ]);
 
-        $user->update([
+        $user->forceFill([
             'password' => Hash::make($validated['password']),
-        ]);
+            'remember_token' => Str::random(60),
+        ])->save();
 
         return back()->with('success', 'Password updated successfully.');
     }

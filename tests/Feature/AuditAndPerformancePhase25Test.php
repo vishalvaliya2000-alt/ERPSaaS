@@ -49,11 +49,12 @@ function p25Tenant(string $suffix): Tenant
 
 function p25User(Tenant $tenant, string $spatieRole): User
 {
-    $user = User::create([
-        'tenant_id' => $tenant->id,
+    $user = User::provision([
         'name' => "{$spatieRole} User",
         'email' => strtolower($spatieRole).'_p25_'.uniqid().'@example.com',
         'password' => bcrypt('password123'),
+    ], [
+        'tenant_id' => $tenant->id,
         'role' => in_array($spatieRole, ['OWNER', 'ADMIN'], true) ? $spatieRole : 'STAFF',
         'is_active' => true,
     ]);
@@ -159,7 +160,8 @@ test('sanitizeExcelCell and Excel exports neutralize CSV and formula injection p
 
     $customerRow = (new CustomersExport)->map($customer);
     $productRow = (new ProductsExport)->map($product);
-    $orderRows = (new SalesOrdersExport)->array();
+    $salesOrdersExport = new SalesOrdersExport;
+    $orderRows = $salesOrdersExport->query()->get()->map(fn ($item) => $salesOrdersExport->map($item))->all();
     $invoiceRow = (new InvoicesExport)->map($invoice->load(['customer', 'salesOrder']));
 
     expect($customerRow[1])->toStartWith("'=");

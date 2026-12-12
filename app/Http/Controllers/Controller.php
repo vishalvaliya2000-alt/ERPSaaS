@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\TenantManager;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Exists;
 use Illuminate\Validation\Rules\Unique;
@@ -110,5 +111,40 @@ abstract class Controller
         $rule = Rule::unique($table, $column)->where(fn ($q) => $q->where('tenant_id', $tenantId));
 
         return $ignoreId !== null ? $rule->ignore($ignoreId) : $rule;
+    }
+
+    /**
+     * Return a safe user-facing exception message without exposing internal SQL or system details in production.
+     */
+    protected function safeExceptionMessage(\Throwable $e, string $fallbackMessage): string
+    {
+        return config('app.debug') ? $fallbackMessage.': '.$e->getMessage() : $fallbackMessage;
+    }
+
+    /**
+     * Build a redacted request context array for error logs without secrets or CSRF tokens.
+     *
+     * @param  array<string, mixed>  $extra
+     * @return array<string, mixed>
+     */
+    protected function safeRequestLogContext(Request $request, array $extra = []): array
+    {
+        $payload = $request->except([
+            'password',
+            'password_confirmation',
+            'current_password',
+            '_token',
+            '_method',
+            'two_factor_secret',
+            'two_factor_recovery_codes',
+        ]);
+
+        return array_merge([
+            'route' => $request->route()?->getName() ?? $request->path(),
+            'method' => $request->method(),
+            'user_id' => auth()->id(),
+            'tenant_id' => TenantManager::getTenantId(),
+            'input_keys' => array_keys($payload),
+        ], $extra);
     }
 }

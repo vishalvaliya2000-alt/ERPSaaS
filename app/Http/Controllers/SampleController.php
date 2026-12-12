@@ -85,12 +85,9 @@ class SampleController extends Controller
             return back()->with('success', "✓ Sample {$sample->sample_number} dispatched successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to create sample dispatch: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error('Failed to create sample dispatch: '.$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to dispatch sample: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to dispatch sample'));
         }
     }
 
@@ -127,12 +124,9 @@ class SampleController extends Controller
             return back()->with('success', "✓ Sample {$sample->sample_number} updated successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to update sample #{$id}: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Failed to update sample #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to update sample: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to update sample'));
         }
     }
 
@@ -166,18 +160,15 @@ class SampleController extends Controller
             return back()->with('success', "✓ Sample {$sample->sample_number} status updated successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to update status for sample #{$id}: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Failed to update status for sample #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
             if ($request->wantsJson()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Failed to update sample status: '.$e->getMessage(),
+                    'message' => $this->safeExceptionMessage($e, 'Failed to update sample status'),
                 ], 500);
             }
 
-            return back()->with('error', 'Failed to update sample status: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to update sample status'));
         }
     }
 
@@ -200,7 +191,7 @@ class SampleController extends Controller
                 'exception' => $e,
             ]);
 
-            return back()->with('error', 'Failed to delete sample: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to delete sample'));
         }
     }
 }

@@ -46,24 +46,24 @@ class AssistantController extends Controller
 
             $isLatestOrLast = str_contains($q, 'last') || str_contains($q, 'latest') || str_contains($q, 'recent') || str_contains($q, 'most recent') || str_contains($q, 'previous');
 
-            // A. Match Customer
+            // A. Match Customer (lightweight candidate scan; hydrate relations only on match)
             $matchedCustomer = null;
-            $allCustomers = Customer::with(['salesOrders.items.product', 'invoices', 'samples'])->get();
-            foreach ($allCustomers as $cust) {
+            $customerCandidates = Customer::select(['id', 'company_name', 'customer_code'])->get();
+            foreach ($customerCandidates as $cust) {
                 $cName = strtolower($cust->company_name);
                 $cCode = strtolower($cust->customer_code);
                 $firstWord = explode(' ', $cName)[0];
 
                 if (str_contains($q, $cName) || str_contains($q, $cCode) || (strlen($firstWord) > 2 && str_contains($q, $firstWord))) {
-                    $matchedCustomer = $cust;
+                    $matchedCustomer = Customer::with(['salesOrders.items.product', 'invoices', 'samples'])->find($cust->id);
                     break;
                 }
             }
 
-            // B. Match Product
+            // B. Match Product (lightweight column scan; hydrate category only on match)
             $matchedProduct = null;
             $matchedCategory = null;
-            $allProducts = Product::with('category')->get();
+            $allProducts = Product::select(['id', 'product_code', 'product_name', 'category_id', 'standard_rate', 'uom'])->get();
 
             // Sort products by name length descending so "Toasted White Onion Powder" matches before "White Onion Powder"
             $sortedProducts = $allProducts->sortByDesc(fn ($p) => strlen($p->product_name));
@@ -91,6 +91,10 @@ class AssistantController extends Controller
                 } elseif (str_contains($q, 'onion')) {
                     $matchedCategory = 'onion';
                 }
+            }
+
+            if ($matchedProduct) {
+                $matchedProduct->load('category');
             }
 
             // C. Match Specific PO / Order

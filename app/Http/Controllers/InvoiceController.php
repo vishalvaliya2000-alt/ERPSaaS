@@ -553,12 +553,9 @@ class InvoiceController extends Controller
             throw $e;
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Invoice generation failed: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error('Invoice generation failed: '.$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Invoice generation failed: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Invoice generation failed'));
         }
     }
 
@@ -672,12 +669,9 @@ class InvoiceController extends Controller
             return redirect()->route('invoices.index')->with('success', "✓ Tax Invoice {$invoice->invoice_number} updated successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Invoice update failed for #{$id}: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Invoice update failed for #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Invoice update failed: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Invoice update failed'));
         }
     }
 
@@ -742,7 +736,7 @@ class InvoiceController extends Controller
                 'exception' => $e,
             ]);
 
-            return back()->with('error', 'Invoice deletion failed: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Invoice deletion failed'));
         }
     }
 
@@ -837,12 +831,9 @@ class InvoiceController extends Controller
             abort(404, 'Invoice or Customer record not found.');
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Payment receipt creation failed: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error('Payment receipt creation failed: '.$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->with('error', 'Payment receipt recording failed: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Payment receipt recording failed'));
         }
     }
 

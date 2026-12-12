@@ -534,11 +534,26 @@ class DashboardController extends Controller
     public function analytics(Request $request, DashboardAnalyticsService $service)
     {
         $tenantId = $this->requireTenantContext();
+        $validated = $request->validate([
+            'period' => 'nullable|string|in:this_month,last_month,this_quarter,this_fy,last_fy,all,fy',
+            'fy' => 'nullable|string|max:20',
+            'customer_id' => ['nullable', function ($attribute, $value, $fail) use ($tenantId) {
+                if ($value !== 'all' && (! ctype_digit((string) $value) || ! Customer::where('tenant_id', $tenantId)->where('id', (int) $value)->exists())) {
+                    $fail('The selected customer is invalid.');
+                }
+            }],
+            'product_id' => ['nullable', function ($attribute, $value, $fail) use ($tenantId) {
+                if ($value !== 'all' && (! ctype_digit((string) $value) || ! Product::where('tenant_id', $tenantId)->where('id', (int) $value)->exists())) {
+                    $fail('The selected product is invalid.');
+                }
+            }],
+        ]);
+
         $filters = [
-            'period' => $request->query('period', 'this_fy'),
-            'fy' => $request->query('fy'),
-            'customer_id' => $request->query('customer_id'),
-            'product_id' => $request->query('product_id'),
+            'period' => $validated['period'] ?? 'this_fy',
+            'fy' => $validated['fy'] ?? null,
+            'customer_id' => $validated['customer_id'] ?? null,
+            'product_id' => $validated['product_id'] ?? null,
         ];
 
         $data = $service->getAllAnalytics($tenantId, $filters);

@@ -28,16 +28,18 @@ class DatabaseSeeder extends Seeder
         );
 
         // 1. Admin User
-        $admin = User::firstOrCreate(
-            ['email' => 'admin@example.com'],
-            [
+        $admin = User::where('email', 'admin@example.com')->first();
+        if (! $admin) {
+            $admin = User::provision([
                 'name' => 'System Administrator',
+                'email' => 'admin@example.com',
                 'password' => bcrypt('password123'),
+            ], [
                 'tenant_id' => $tenant->id,
                 'is_active' => true,
                 'role' => 'ADMIN',
-            ]
-        );
+            ]);
+        }
 
         if (method_exists($tenant, 'users')) {
             $tenant->users()->syncWithoutDetaching([$admin->id => ['role' => 'ADMIN', 'is_default' => true]]);

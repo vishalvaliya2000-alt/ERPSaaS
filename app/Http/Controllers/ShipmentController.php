@@ -293,12 +293,9 @@ class ShipmentController extends Controller
             return redirect()->route('shipments.index')->with('success', $successMsg);
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Shipment creation failed: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error('Shipment creation failed: '.$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Shipment creation failed: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Shipment creation failed'));
         }
     }
 
@@ -401,12 +398,9 @@ class ShipmentController extends Controller
             return redirect()->route('shipments.index')->with('success', $msg);
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to update shipment #{$id}: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Failed to update shipment #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to update shipment: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to update shipment'));
         }
     }
 
@@ -510,7 +504,7 @@ class ShipmentController extends Controller
                 'exception' => $e,
             ]);
 
-            return back()->with('error', 'Failed to delete shipment: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to delete shipment'));
         }
     }
 
@@ -589,18 +583,15 @@ class ShipmentController extends Controller
             return back()->with('success', "✓ Shipment {$shipment->lr_number} marked as {$status}!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to update status on shipment #{$id}: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Failed to update status on shipment #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
             if ($request->wantsJson() || $request->ajax()) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'Failed to update status: '.$e->getMessage(),
+                    'message' => $this->safeExceptionMessage($e, 'Failed to update status'),
                 ], 500);
             }
 
-            return back()->with('error', 'Failed to update shipment status: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to update shipment status'));
         }
     }
 

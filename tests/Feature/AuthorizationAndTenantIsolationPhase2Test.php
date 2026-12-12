@@ -3,6 +3,7 @@
 use App\Exports\CustomersExport;
 use App\Exports\InvoicesExport;
 use App\Exports\ProductsExport;
+use App\Exports\SalesOrdersExport;
 use App\Http\Controllers\DocumentController;
 use App\Models\BusinessDocument;
 use App\Models\CommercialShipment;
@@ -53,11 +54,12 @@ function p2Tenant(string $suffix): Tenant
 
 function p2User(Tenant $tenant, string $spatieRole, string $legacyRole = 'ADMIN', bool $isActive = true): User
 {
-    $user = User::create([
-        'tenant_id' => $tenant->id,
+    $user = User::provision([
         'name' => "{$spatieRole} Member",
         'email' => strtolower($spatieRole).'_'.uniqid().'@example.com',
         'password' => bcrypt('password123'),
+    ], [
+        'tenant_id' => $tenant->id,
         'role' => $legacyRole,
         'is_active' => $isActive,
     ]);
@@ -874,7 +876,7 @@ test('inactive user login fails and mid-session deactivation revokes session and
     expect($user->is_active)->toBeTrue();
 
     // 1. Persisted is_active = false is NOT masked by User::$attributes['is_active'] = true
-    $user->update(['is_active' => false]);
+    $user->forceFill(['is_active' => false])->save();
     $reloaded = User::findOrFail($user->id);
     expect($reloaded->is_active)->toBeFalse();
 
@@ -886,14 +888,14 @@ test('inactive user login fails and mid-session deactivation revokes session and
     $this->assertGuest();
 
     // 2. Reactivate -> real session login succeeds -> deactivate mid-session -> revoked immediately
-    $user->update(['is_active' => true]);
+    $user->forceFill(['is_active' => true])->save();
     $this->post('/login', [
         'email' => $user->email,
         'password' => 'password123',
     ])->assertRedirect(route('dashboard'));
     $this->assertAuthenticatedAs($user);
 
-    $user->update(['is_active' => false]);
+    $user->forceFill(['is_active' => false])->save();
     Auth::forgetGuards();
     $this->get(route('dashboard'))->assertStatus(403);
     $this->assertGuest();
@@ -905,11 +907,12 @@ test('inactive user login fails and mid-session deactivation revokes session and
     $this->actingAs($nullStateUser)->get(route('dashboard'))->assertStatus(403);
 
     // 4. Active user with missing tenant_id or inactive tenant fails closed (403)
-    $unbound = User::create([
-        'tenant_id' => null,
+    $unbound = User::provision([
         'name' => 'No Tenant',
         'email' => 'notenant_'.uniqid().'@example.com',
         'password' => bcrypt('password123'),
+    ], [
+        'tenant_id' => null,
         'role' => 'OWNER',
         'is_active' => true,
     ]);
@@ -926,11 +929,12 @@ test('missing or unknown legacy role and custom empty Spatie roles fail closed a
     $data = p2SeedWorkspace($tenant);
 
     // User with unknown legacy role ('STAFF') and zero Spatie roles
-    $unknownLegacy = User::create([
-        'tenant_id' => $tenant->id,
+    $unknownLegacy = User::provision([
         'name' => 'Staff No Spatie',
         'email' => 'staff_'.uniqid().'@example.com',
         'password' => bcrypt('password123'),
+    ], [
+        'tenant_id' => $tenant->id,
         'role' => 'STAFF',
         'is_active' => true,
     ]);
@@ -979,13 +983,15 @@ test('excel export authorization matrix and tenant data scoping', function (stri
 
     if ($expectedStatus === 200) {
         TenantManager::runAsTenant($tenantB->id, function () use ($dataA, $dataB) {
-            $customers = (new CustomersExport)->collection()->pluck('id')->all();
-            $products = (new ProductsExport)->collection()->pluck('id')->all();
-            $invoices = (new InvoicesExport)->collection()->pluck('id')->all();
+            $customers = (new CustomersExport)->query()->pluck('id')->all();
+            $products = (new ProductsExport)->query()->pluck('id')->all();
+            $invoices = (new InvoicesExport)->query()->pluck('id')->all();
+            $orderItems = (new SalesOrdersExport)->query()->pluck('sales_order_id')->all();
 
             expect($customers)->toContain($dataB['customer']->id)->not->toContain($dataA['customer']->id);
             expect($products)->toContain($dataB['product']->id)->not->toContain($dataA['product']->id);
             expect($invoices)->toContain($dataB['invoice']->id)->not->toContain($dataA['invoice']->id);
+            expect($orderItems)->toContain($dataB['order']->id)->not->toContain($dataA['order']->id);
         });
     }
 })->with([

@@ -371,12 +371,9 @@ class ProductController extends Controller
             return back()->with('success', "✓ Product '{$product->product_name}' saved successfully with SKU {$code}!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to create product: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error('Failed to create product: '.$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to create product: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to create product'));
         }
     }
 
@@ -447,12 +444,9 @@ class ProductController extends Controller
             return back()->with('success', "✓ Product '{$product->product_name}' updated successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to update product #{$id}: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Failed to update product #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->withInput()->with('error', 'Failed to update product: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to update product'));
         }
     }
 
@@ -516,7 +510,7 @@ class ProductController extends Controller
                 'exception' => $e,
             ]);
 
-            return back()->with('error', 'Failed to delete product: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to delete product'));
         }
     }
 

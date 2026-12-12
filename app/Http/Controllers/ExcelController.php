@@ -46,7 +46,7 @@ class ExcelController extends Controller
                 'exception' => $e,
             ]);
 
-            return back()->with('error', 'Failed to generate Excel export: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to generate Excel export'));
         }
     }
 }

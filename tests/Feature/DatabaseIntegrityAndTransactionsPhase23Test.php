@@ -52,11 +52,12 @@ function p23Tenant(string $suffix): Tenant
 
 function p23User(Tenant $tenant, string $role = 'ADMIN'): User
 {
-    $user = User::create([
-        'tenant_id' => $tenant->id,
+    $user = User::provision([
         'name' => "{$role} User ".uniqid(),
         'email' => strtolower($role).'_p23_'.uniqid().'@example.com',
         'password' => bcrypt('password123'),
+    ], [
+        'tenant_id' => $tenant->id,
         'role' => $role,
         'is_active' => true,
     ]);

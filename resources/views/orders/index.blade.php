@@ -268,7 +268,7 @@
                                 @if($poDoc)
                                     <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-900 border border-blue-200 text-[10px] font-mono shadow-2xs">
                                         <span class="font-bold">📄 PO Document (v{{ $poDoc->current_version }})</span>
-                                        <a href="{{ route('documents.preview', $poDoc->id) }}" target="_blank" class="font-bold text-blue-700 hover:underline hover:text-blue-950 ml-0.5">View</a>
+                                        <a href="{{ route('documents.preview', $poDoc->id) }}" target="_blank" rel="noopener noreferrer" class="font-bold text-blue-700 hover:underline hover:text-blue-950 ml-0.5">View</a>
                                         <span class="text-blue-300">|</span>
                                         <a href="{{ route('documents.download', $poDoc->id) }}" class="font-bold text-blue-700 hover:underline hover:text-blue-950">Download</a>
                                     </div>

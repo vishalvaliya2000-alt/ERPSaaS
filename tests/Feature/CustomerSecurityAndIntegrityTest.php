@@ -39,15 +39,17 @@ beforeEach(function () {
 
 function createTestUserForRole(Tenant $tenant, string $roleName, string $emailPrefix): User
 {
-    $user = User::firstOrCreate(
-        ['email' => "{$emailPrefix}_{$tenant->id}@example.com"],
-        [
-            'tenant_id' => $tenant->id,
+    $user = User::where('email', "{$emailPrefix}_{$tenant->id}@example.com")->first();
+    if (! $user) {
+        $user = User::provision([
             'name' => "{$roleName} User {$tenant->id}",
+            'email' => "{$emailPrefix}_{$tenant->id}@example.com",
             'password' => bcrypt('password123'),
+        ], [
+            'tenant_id' => $tenant->id,
             'role' => $roleName,
-        ]
-    );
+        ]);
+    }
 
     if ($user->tenant_id !== $tenant->id || $user->role !== $roleName) {
         $user->tenant_id = $tenant->id;
@@ -331,15 +333,17 @@ test('user cannot delete customer belonging to another tenant (403 or 404)', fun
 });
 
 test('user without tenant context is forbidden from customer operations', function () {
-    $unboundUser = User::firstOrCreate(
-        ['email' => 'unbound_user@example.com'],
-        [
-            'tenant_id' => null,
+    $unboundUser = User::where('email', 'unbound_user@example.com')->first();
+    if (! $unboundUser) {
+        $unboundUser = User::provision([
             'name' => 'Unbound User',
+            'email' => 'unbound_user@example.com',
             'password' => bcrypt('password123'),
+        ], [
+            'tenant_id' => null,
             'role' => 'ADMIN',
-        ]
-    );
+        ]);
+    }
     $customerA = createCleanCustomer($this->tenantA);
 
     expect(Gate::forUser($unboundUser)->allows('viewAny', Customer::class))->toBeFalse();

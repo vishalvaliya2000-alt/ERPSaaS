@@ -184,7 +184,7 @@
                                 title="View Details">
                                 👁️ View
                             </a>
-                            <a href="{{ route('credit-debit-notes.print', $note->id) }}" target="_blank"
+                            <a href="{{ route('credit-debit-notes.print', $note->id) }}" target="_blank" rel="noopener noreferrer"
                                 class="px-2 py-1 text-xs font-bold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] rounded-lg transition-colors cursor-pointer border border-[#c8f043]"
                                 title="Print Voucher">
                                 🖨️ Print

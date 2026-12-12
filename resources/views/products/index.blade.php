@@ -394,7 +394,7 @@
                                                     class="px-2 py-1 rounded-lg bg-neutral-100 hover:bg-neutral-200 font-bold text-[10px] text-neutral-700 cursor-pointer">
                                                     📋 Copy
                                                 </button>
-                                                <a :href="share.share_url" target="_blank"
+                                                <a :href="share.share_url" target="_blank" rel="noopener noreferrer"
                                                     class="px-2 py-1 rounded-lg bg-neutral-100 hover:bg-neutral-200 font-bold text-[10px] text-neutral-700">
                                                     ↗ Open
                                                 </a>
@@ -981,7 +981,7 @@
                                 class="px-3 py-1.5 bg-white hover:bg-neutral-100 text-neutral-800 font-bold text-xs rounded-xl border border-neutral-300 flex items-center gap-1">
                                 ✉ Email Client
                             </a>
-                            <a :href="newShareUrl" target="_blank"
+                            <a :href="newShareUrl" target="_blank" rel="noopener noreferrer"
                                 class="px-3 py-1.5 bg-white hover:bg-neutral-100 text-neutral-800 font-bold text-xs rounded-xl border border-neutral-300 flex items-center gap-1">
                                 ↗ Open Public View
                             </a>

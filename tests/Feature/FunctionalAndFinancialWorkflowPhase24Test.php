@@ -34,16 +34,18 @@ beforeEach(function () {
         ]
     );
 
-    $this->user = User::firstOrCreate(
-        ['email' => 'phase24_admin@example.com'],
-        [
+    $this->user = User::where('email', 'phase24_admin@example.com')->first();
+    if (! $this->user) {
+        $this->user = User::provision([
             'name' => 'Phase 2.4 Admin',
+            'email' => 'phase24_admin@example.com',
             'password' => bcrypt('password123'),
+        ], [
             'tenant_id' => $this->tenant->id,
             'role' => 'ADMIN',
             'is_active' => true,
-        ]
-    );
+        ]);
+    }
     $this->user->forceFill([
         'tenant_id' => $this->tenant->id,
         'role' => 'ADMIN',

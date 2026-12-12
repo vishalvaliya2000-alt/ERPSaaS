@@ -53,11 +53,12 @@ function p22Tenant(string $suffix, bool $isActive = true): Tenant
 
 function p22User(?Tenant $tenant, string $spatieRole = 'ADMIN', bool $isActive = true): User
 {
-    $user = User::create([
-        'tenant_id' => $tenant?->id,
+    $user = User::provision([
         'name' => "{$spatieRole} User ".uniqid(),
         'email' => strtolower($spatieRole).'_'.uniqid().'@example.com',
         'password' => bcrypt('password123'),
+    ], [
+        'tenant_id' => $tenant?->id,
         'role' => 'ADMIN',
         'is_active' => $isActive,
     ]);

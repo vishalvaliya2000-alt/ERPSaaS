@@ -397,7 +397,7 @@
                                     <span class="font-black text-sm text-neutral-900 font-display">{{ formatINR($so->total_amount) }}</span>
                                     @if($poDoc)
                                         <div class="inline-flex items-center gap-1 ml-1">
-                                            <a href="{{ route('documents.preview', $poDoc->id) }}" target="_blank" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#091315] text-[#D7FF53] hover:bg-black transition-colors" title="Preview Customer PO Document">
+                                            <a href="{{ route('documents.preview', $poDoc->id) }}" target="_blank" rel="noopener noreferrer" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#091315] text-[#D7FF53] hover:bg-black transition-colors" title="Preview Customer PO Document">
                                                 📄 PO
                                             </a>
                                             <a href="{{ route('documents.download', $poDoc->id) }}" class="p-0.5 text-neutral-600 hover:text-neutral-900 text-xs" title="Download">
@@ -511,7 +511,7 @@
                                 <span class="text-[10px] font-bold text-neutral-400 uppercase">LR Document</span>
                                 @if($lrDoc)
                                     <div class="inline-flex items-center gap-1.5">
-                                        <a href="{{ route('documents.preview', $lrDoc->id) }}" target="_blank" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors" title="Preview Transporter Bilty / LR">
+                                        <a href="{{ route('documents.preview', $lrDoc->id) }}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-lg text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors" title="Preview Transporter Bilty / LR">
                                             🚚 View Bilty
                                         </a>
                                         <a href="{{ route('documents.download', $lrDoc->id) }}" class="p-1 rounded-lg text-neutral-600 hover:bg-neutral-100 text-xs" title="Download">
@@ -559,11 +559,11 @@
                                         @endif
                                     </span>
                                     <div class="inline-flex items-center gap-1.5">
-                                        <a href="{{ route('invoices.pdf', $inv->id) }}" target="_blank" class="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-[#091315] text-[#D7FF53] hover:bg-black transition-colors" title="Official Tax Invoice PDF">
+                                        <a href="{{ route('invoices.pdf', $inv->id) }}" target="_blank" rel="noopener noreferrer" class="px-2.5 py-1 rounded-full text-[10px] font-extrabold bg-[#091315] text-[#D7FF53] hover:bg-black transition-colors" title="Official Tax Invoice PDF">
                                             📄 Tax Invoice
                                         </a>
                                         @if($suppDoc)
-                                            <a href="{{ route('documents.preview', $suppDoc->id) }}" target="_blank" class="px-2 py-1 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors" title="View Supporting Document">
+                                            <a href="{{ route('documents.preview', $suppDoc->id) }}" target="_blank" rel="noopener noreferrer" class="px-2 py-1 rounded-full text-[10px] font-extrabold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors" title="View Supporting Document">
                                                 📎 Doc
                                             </a>
                                         @endif
@@ -636,7 +636,7 @@
                             <div class="space-y-3">
                                 <div class="flex items-start justify-between gap-2">
                                     <div>
-                                        <a href="{{ route('quotations.show', $quo->id) }}" target="_blank" class="font-black text-sm text-amber-700 hover:underline block font-mono">
+                                        <a href="{{ route('quotations.show', $quo->id) }}" target="_blank" rel="noopener noreferrer" class="font-black text-sm text-amber-700 hover:underline block font-mono">
                                             {{ $quo->quotation_number }}
                                         </a>
                                         <span class="text-[11px] text-neutral-400 font-medium">{{ $quo->quotation_date->format('d M Y') }}</span>
@@ -684,14 +684,14 @@
                             <div class="pt-3 border-t border-neutral-100 flex items-center justify-end gap-2">
                                 <a
                                     href="{{ route('quotations.show', $quo->id) }}"
-                                    target="_blank"
+                                    target="_blank" rel="noopener noreferrer"
                                     class="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] inline-flex items-center gap-1 transition-colors"
                                 >
                                     📄 PDF
                                 </a>
                                 <a
                                     href="https://wa.me/{{ preg_replace('/[^0-9]/', '', $customer->primary_phone ?: '919826011223') }}?text={{ urlencode('Hi ' . ($customer->primary_contact_person ?: 'Sir') . ', sharing our official Quotation ' . $quo->quotation_number . ' for ' . formatINR($quo->total_amount) . '. View here: ' . route('quotations.show', $quo->id)) }}"
-                                    target="_blank"
+                                    target="_blank" rel="noopener noreferrer"
                                     class="px-2.5 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-[11px] inline-flex items-center gap-1 transition-colors"
                                 >
                                     💬 WhatsApp
@@ -747,7 +747,7 @@
                             </div>
                             <a
                                 href="https://wa.me/{{ preg_replace('/[^0-9]/', '', $customer->primary_phone ?: '919826011223') }}?text={{ urlencode('Hi ' . ($customer->primary_contact_person ?: 'Sir') . ', your evaluation sample of ' . $s->product->product_name . ' (' . $s->quantity . ' ' . $s->uom . ') was dispatched via ' . $s->courier_provider . ' (AWB: ' . $s->awb_number . '). Please let us know once received!') }}"
-                                target="_blank"
+                                target="_blank" rel="noopener noreferrer"
                                 class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[11px] font-bold"
                             >
                                 💬 WhatsApp AWB
@@ -813,7 +813,7 @@
                                 </div>
 
                                 <div>
-                                    <a href="{{ route('documents.preview', $doc->id) }}" target="_blank" class="font-extrabold text-sm text-neutral-900 font-display hover:underline block truncate">
+                                    <a href="{{ route('documents.preview', $doc->id) }}" target="_blank" rel="noopener noreferrer" class="font-extrabold text-sm text-neutral-900 font-display hover:underline block truncate">
                                         {{ $doc->document_number }}
                                     </a>
                                     <span class="text-[10px] text-neutral-400 font-mono block truncate">{{ $doc->activeVersion?->file_name ?? 'Document File' }}</span>
@@ -854,7 +854,7 @@
                             </div>
 
                             <div class="pt-3 border-t border-neutral-100 flex items-center justify-end gap-1.5">
-                                <a href="{{ route('documents.preview', $doc->id) }}" target="_blank" class="px-3 py-1 rounded-full text-[11px] font-bold bg-[#091315] text-[#D7FF53] hover:bg-black transition-all">
+                                <a href="{{ route('documents.preview', $doc->id) }}" target="_blank" rel="noopener noreferrer" class="px-3 py-1 rounded-full text-[11px] font-bold bg-[#091315] text-[#D7FF53] hover:bg-black transition-all">
                                     View
                                 </a>
                                 <a href="{{ route('documents.download', $doc->id) }}" class="p-1 rounded-full text-neutral-600 hover:bg-neutral-100 text-xs" title="Download">
@@ -891,7 +891,7 @@
                         <button type="button" @click="whatsappOpen = false" class="px-4 py-2 font-bold text-neutral-600 hover:bg-neutral-100 rounded-full cursor-pointer">Cancel</button>
                         <a
                             :href="'https://wa.me/{{ preg_replace('/[^0-9]/', '', $customer->primary_phone ?: '919826011223') }}?text=' + encodeURIComponent(msg)"
-                            target="_blank"
+                            target="_blank" rel="noopener noreferrer"
                             @click="whatsappOpen = false"
                             class="px-5 py-2 font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] rounded-full shadow-2xs cursor-pointer inline-flex items-center gap-1.5 border border-[#c8f043]"
                         >

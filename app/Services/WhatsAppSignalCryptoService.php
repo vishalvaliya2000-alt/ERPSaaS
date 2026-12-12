@@ -19,32 +19,40 @@ class WhatsAppSignalCryptoService
     protected const IV_LENGTH = 12;
 
     /**
-     * Get or derive 256-bit cryptographic key from APP_KEY
+     * Derive a 256-bit cryptographic key strictly from configured APP_KEY.
      */
     protected static function getKey(): string
     {
-        $appKey = config('app.key', 'base64:SAAS_ERP_ENCRYPTION_KEY_2026');
+        $appKey = (string) config('app.key');
+        if (trim($appKey) === '') {
+            throw new \RuntimeException('APP_KEY is not configured; refusing to derive an encryption key.');
+        }
+
         if (str_starts_with($appKey, 'base64:')) {
-            $appKey = base64_decode(substr($appKey, 7));
+            $decoded = base64_decode(substr($appKey, 7), true);
+            if ($decoded === false || $decoded === '') {
+                throw new \RuntimeException('APP_KEY contains invalid base64 material.');
+            }
+            $appKey = $decoded;
         }
 
         return hash('sha256', $appKey, true); // 32 bytes (256 bits)
     }
 
     /**
-     * Encrypt data using WhatsApp / Signal Protocol (AES-256-GCM)
+     * Encrypt data using AEAD AES-256-GCM bound to the active tenant AAD.
      */
     public static function encrypt(string|array $data, ?string $aad = null): string
     {
         if (is_array($data)) {
-            $data = json_encode($data);
+            $data = json_encode($data, JSON_THROW_ON_ERROR);
         }
 
         $key = static::getKey();
-        $iv = openssl_random_pseudo_bytes(static::IV_LENGTH);
+        $iv = random_bytes(static::IV_LENGTH);
         $tag = '';
         $tenantId = TenantManager::getTenantId() ?? 0;
-        $aad = $aad ?? 'TENANT_'.$tenantId;
+        $aad ??= 'TENANT_'.$tenantId;
 
         $ciphertext = openssl_encrypt(
             (string) $data,
@@ -57,6 +65,10 @@ class WhatsAppSignalCryptoService
             static::TAG_LENGTH
         );
 
+        if ($ciphertext === false || $tag === '') {
+            throw new \RuntimeException('AES-256-GCM encryption failed.');
+        }
+
         return base64_encode(json_encode([
             'protocol' => 'Signal-AEAD-AES256GCM',
             'iv' => base64_encode($iv),
@@ -64,30 +76,39 @@ class WhatsAppSignalCryptoService
             'ciphertext' => base64_encode($ciphertext),
             'aad' => base64_encode($aad),
             'created_at' => time(),
-        ]));
+        ], JSON_THROW_ON_ERROR));
     }
 
     /**
-     * Decrypt and authenticate payload using WhatsApp / Signal Protocol
+     * Decrypt and verify payload authenticity against expected tenant AAD.
      */
-    public static function decrypt(string $payload): ?string
+    public static function decrypt(string $payload, ?string $expectedAad = null): ?string
     {
         try {
-            $json = base64_decode($payload);
+            $json = base64_decode($payload, true);
             if (! $json) {
                 return null;
             }
 
             $data = json_decode($json, true);
-            if (! isset($data['iv'], $data['tag'], $data['ciphertext'])) {
+            if (! is_array($data) || ! isset($data['iv'], $data['tag'], $data['ciphertext'], $data['aad'])) {
                 return null;
             }
 
             $key = static::getKey();
-            $iv = base64_decode($data['iv']);
-            $tag = base64_decode($data['tag']);
-            $ciphertext = base64_decode($data['ciphertext']);
-            $aad = isset($data['aad']) ? base64_decode($data['aad']) : '';
+            $iv = base64_decode((string) $data['iv'], true);
+            $tag = base64_decode((string) $data['tag'], true);
+            $ciphertext = base64_decode((string) $data['ciphertext'], true);
+            $envelopeAad = base64_decode((string) $data['aad'], true);
+
+            if ($iv === false || $tag === false || $ciphertext === false || $envelopeAad === false) {
+                return null;
+            }
+
+            $requiredAad = $expectedAad ?? ('TENANT_'.(TenantManager::getTenantId() ?? 0));
+            if (! hash_equals($requiredAad, $envelopeAad)) {
+                return null;
+            }
 
             $decrypted = openssl_decrypt(
                 $ciphertext,
@@ -96,11 +117,11 @@ class WhatsAppSignalCryptoService
                 OPENSSL_RAW_DATA,
                 $iv,
                 $tag,
-                $aad
+                $requiredAad
             );
 
             return $decrypted !== false ? $decrypted : null;
-        } catch (\Throwable $e) {
+        } catch (\Throwable) {
             return null;
         }
     }

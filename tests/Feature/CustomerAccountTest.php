@@ -14,15 +14,17 @@ beforeEach(function () {
         ['name' => 'Customer Test Tenant']
     );
 
-    $this->user = User::firstOrCreate(
-        ['email' => 'test_client_mgr@example.com'],
-        [
-            'tenant_id' => $this->tenant->id,
+    $this->user = User::where('email', 'test_client_mgr@example.com')->first();
+    if (! $this->user) {
+        $this->user = User::provision([
             'name' => 'Client Account Tester',
+            'email' => 'test_client_mgr@example.com',
             'password' => bcrypt('password123'),
+        ], [
+            'tenant_id' => $this->tenant->id,
             'role' => 'ADMIN',
-        ]
-    );
+        ]);
+    }
     if ($this->user->tenant_id !== $this->tenant->id || empty($this->user->role)) {
         $this->user->tenant_id = $this->tenant->id;
         $this->user->role = 'ADMIN';

@@ -604,7 +604,7 @@ test('area B: OWNER can invite and remove another OWNER when >=2 active OWNERs e
     // Verify TenantPolicy directly for removing the last active OWNER even if an inactive OWNER exists:
     $thirdActor = createSecurityUser($tenant, 'OWNER', 'third_owner', 'OWNER', true);
     // Deactivate thirdActor in DB so activeOwner2 is the sole remaining active OWNER
-    $thirdActor->update(['is_active' => false]);
+    $thirdActor->forceFill(['is_active' => false])->save();
 
     $this->actingAs($thirdActor)->post(route('organization.team.remove', $activeOwner2->id))->assertForbidden();
     expect(User::find($activeOwner2->id))->not->toBeNull();

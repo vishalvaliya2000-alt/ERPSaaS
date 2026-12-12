@@ -233,12 +233,12 @@
                         🔒
                     </div>
                     <div>
-                        <h2 class="text-sm font-extrabold text-white tracking-wide font-display">WhatsApp / Signal & Telegram Cryptographic Standard</h2>
-                        <p class="text-[11px] text-[#D7FF53] font-mono">Authenticated Encryption with Associated Data (AEAD) Active</p>
+                        <h2 class="text-sm font-extrabold text-white tracking-wide font-display">WhatsApp & Payload Cryptographic Utility</h2>
+                        <p class="text-[11px] text-[#D7FF53] font-mono">On-Demand AEAD Utility Available (WhatsApp Web links open client-side)</p>
                     </div>
                 </div>
                 <span class="px-3 py-1 rounded-full bg-[#D7FF53]/10 text-[#D7FF53] border border-[#D7FF53]/30 text-[10px] font-mono font-bold">
-                    ● Signal Protocol Active
+                    ● AES-256-GCM Utility
                 </span>
             </div>
 

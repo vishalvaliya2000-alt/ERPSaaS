@@ -59,7 +59,7 @@ class DocumentTransactionService
         }
 
         $originalName = $file->getClientOriginalName();
-        $ext = $file->getClientOriginalExtension();
+        $ext = $file->extension() ?: $file->getClientOriginalExtension();
         $safePoNum = Str::slug($poNumber, '_');
         $storageFilename = "doc_{$tenantId}_PO_{$safePoNum}_".time().'.'.$ext;
 
@@ -133,7 +133,7 @@ class DocumentTransactionService
         }
 
         $originalName = $file->getClientOriginalName();
-        $ext = $file->getClientOriginalExtension();
+        $ext = $file->extension() ?: $file->getClientOriginalExtension();
         $safeLrNum = Str::slug($lrNumber, '_');
         $storageFilename = "doc_{$tenantId}_LR_{$safeLrNum}_".time().'.'.$ext;
 
@@ -196,7 +196,7 @@ class DocumentTransactionService
         $invNumber = strtoupper(trim($invoice->invoice_number));
 
         $originalName = $file->getClientOriginalName();
-        $ext = $file->getClientOriginalExtension();
+        $ext = $file->extension() ?: $file->getClientOriginalExtension();
         $safeInvNum = Str::slug($invNumber, '_');
         $storageFilename = "doc_{$tenantId}_INV_{$safeInvNum}_supp_".time().'.'.$ext;
 

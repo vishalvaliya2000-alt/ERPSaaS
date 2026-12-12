@@ -156,15 +156,12 @@ class PipelineController extends Controller
             return back()->with('success', "Commercial prospect {$lead->company_name} registered successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to register pipeline deal: '.$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error('Failed to register pipeline deal: '.$e->getMessage(), $this->safeRequestLogContext($request));
             if ($request->wantsJson()) {
-                return response()->json(['success' => false, 'message' => 'Failed to create deal: '.$e->getMessage()], 500);
+                return response()->json(['success' => false, 'message' => $this->safeExceptionMessage($e, 'Failed to create deal')], 500);
             }
 
-            return back()->withInput()->with('error', 'Failed to register prospect: '.$e->getMessage());
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to register prospect'));
         }
     }
 
@@ -217,15 +214,12 @@ class PipelineController extends Controller
             return back()->with('success', "Deal stage updated to {$newStage}");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to update stage for lead #{$id}: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Failed to update stage for lead #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
             if ($request->wantsJson()) {
-                return response()->json(['success' => false, 'message' => 'Failed to update deal stage: '.$e->getMessage()], 500);
+                return response()->json(['success' => false, 'message' => $this->safeExceptionMessage($e, 'Failed to update deal stage')], 500);
             }
 
-            return back()->with('error', 'Failed to update deal stage: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to update deal stage'));
         }
     }
 
@@ -302,15 +296,12 @@ class PipelineController extends Controller
             return redirect()->route('customers.show', $lead->converted_customer_id)->with('success', "🎉 Deal Closed Won! {$lead->company_name} is now an active Customer account.");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to convert lead #{$id} to customer: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Failed to convert lead #{$id} to customer: ".$e->getMessage(), $this->safeRequestLogContext($request));
             if ($request->wantsJson()) {
-                return response()->json(['success' => false, 'message' => 'Failed to convert deal to customer: '.$e->getMessage()], 500);
+                return response()->json(['success' => false, 'message' => $this->safeExceptionMessage($e, 'Failed to convert deal to customer')], 500);
             }
 
-            return back()->with('error', 'Failed to convert lead to customer: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to convert lead to customer'));
         }
     }
 
@@ -364,12 +355,9 @@ class PipelineController extends Controller
             return back()->with('success', 'Communication note recorded successfully!');
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to log activity for lead #{$id}: ".$e->getMessage(), [
-                'exception' => $e,
-                'request' => $request->all(),
-            ]);
+            Log::error("Failed to log activity for lead #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
 
-            return back()->with('error', 'Failed to log note: '.$e->getMessage());
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to log note'));
         }
     }
 }

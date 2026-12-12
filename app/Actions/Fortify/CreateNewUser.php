@@ -12,6 +12,7 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Contracts\CreatesNewUsers;
+use Spatie\Permission\Models\Role;
 
 class CreateNewUser implements CreatesNewUsers
 {
@@ -38,7 +39,7 @@ class CreateNewUser implements CreatesNewUsers
             'name' => ['required', 'string', 'max:100'],
             'email' => ['required', 'email', 'max:150', Rule::unique(User::class)],
             'phone' => ['required', 'string', 'max:10', 'regex:/^[6-9]\d{9}$/'],
-            'password' => ['required', 'string', 'min:6', 'confirmed'],
+            'password' => $this->passwordRules(),
             'company_name' => ['required', 'string', 'max:150', Rule::unique(Tenant::class, 'name')],
             'industry' => ['required', 'string', 'max:100'],
             'state' => ['nullable', 'string', 'max:100'],
@@ -57,7 +58,7 @@ class CreateNewUser implements CreatesNewUsers
 
                 $tenant = Tenant::create([
                     'name' => trim($input['company_name']),
-                    'slug' => Str::slug($input['company_name']).'-'.rand(100, 999),
+                    'slug' => Str::slug($input['company_name']).'-'.Str::lower(Str::random(6)),
                     'tagline' => 'GST Billing, Inventory & Operations',
                     'industry' => $input['industry'],
                     'currency_code' => 'INR',
@@ -77,14 +78,15 @@ class CreateNewUser implements CreatesNewUsers
                     'is_active' => true,
                 ]);
 
-                $user = User::create([
-                    'tenant_id' => $tenant->id,
+                $user = User::provision([
                     'name' => trim($input['name']),
                     'email' => strtolower(trim($input['email'])),
                     'phone' => trim($input['phone']),
                     'password' => Hash::make($input['password']),
-                    'role' => 'OWNER',
                     'designation' => 'Business Owner / Managing Director',
+                ], [
+                    'tenant_id' => $tenant->id,
+                    'role' => 'OWNER',
                     'is_active' => true,
                 ]);
 
@@ -94,12 +96,12 @@ class CreateNewUser implements CreatesNewUsers
                 ]);
 
                 try {
-                    if (class_exists(\Spatie\Permission\Models\Role::class)) {
-                        \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'OWNER', 'guard_name' => 'web']);
+                    if (class_exists(Role::class)) {
+                        Role::firstOrCreate(['name' => 'OWNER', 'guard_name' => 'web']);
                         $user->assignRole('OWNER');
                     }
                 } catch (\Throwable $e) {
-                    Log::warning("Role assignment notice: " . $e->getMessage());
+                    Log::warning('Role assignment notice: '.$e->getMessage());
                 }
 
                 return $user;
@@ -107,13 +109,15 @@ class CreateNewUser implements CreatesNewUsers
         } catch (ValidationException $ve) {
             throw $ve;
         } catch (\Throwable $e) {
-            Log::error('User registration failed: ' . $e->getMessage(), [
+            Log::error('User registration failed: '.$e->getMessage(), [
                 'exception' => $e,
                 'email' => $input['email'] ?? null,
                 'company' => $input['company_name'] ?? null,
             ]);
             throw ValidationException::withMessages([
-                'email' => 'Unable to complete registration: ' . $e->getMessage(),
+                'email' => config('app.debug')
+                    ? 'Unable to complete registration: '.$e->getMessage()
+                    : 'Unable to complete registration right now. Please try again.',
             ]);
         }
     }
