@@ -15,19 +15,30 @@ use Illuminate\Validation\Rule;
 
 class SampleController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
         $this->requireTenantContext();
 
-        $samples = Sample::with(['customer', 'product'])
-            ->orderByDesc('created_at')
-            ->get();
+        $search = trim((string) $request->query('q', ''));
+        $query = Sample::with(['customer', 'product'])
+            ->orderByDesc('created_at');
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('sample_number', 'like', "%{$search}%")
+                    ->orWhere('awb_number', 'like', "%{$search}%")
+                    ->orWhereHas('customer', fn ($c) => $c->where('company_name', 'like', "%{$search}%"))
+                    ->orWhereHas('product', fn ($p) => $p->where('product_name', 'like', "%{$search}%"));
+            });
+        }
+
+        $samples = $query->paginate(25)->withQueryString();
 
         $customers = Customer::all();
         $leads = Lead::all();
         $products = Product::where('is_active', true)->get();
 
-        return view('samples.index', compact('samples', 'customers', 'leads', 'products'));
+        return view('samples.index', compact('samples', 'customers', 'leads', 'products', 'search'));
     }
 
     public function store(Request $request)

@@ -143,7 +143,11 @@ class TenantController extends Controller
 
         Gate::authorize('manageTeam', $tenant);
 
-        $members = User::with('roles')->where('tenant_id', $tenant->id)->get();
+        $members = User::with('roles')
+            ->where('tenant_id', $tenant->id)
+            ->orderBy('name')
+            ->paginate(25)
+            ->withQueryString();
 
         return view('organization.team', compact('tenant', 'members'));
     }

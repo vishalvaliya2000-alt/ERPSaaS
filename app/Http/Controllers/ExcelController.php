@@ -4,10 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Exports\MasterWorkbookExport;
 use App\Models\CommercialShipment;
+use App\Models\CreditDebitNote;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\PaymentReceipt;
 use App\Models\Product;
+use App\Models\PurchaseOrder;
+use App\Models\Quotation;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderItem;
 use Illuminate\Support\Facades\Log;
@@ -22,10 +25,13 @@ class ExcelController extends Controller
         $stats = [
             'customers_count' => Customer::count(),
             'products_count' => Product::count(),
+            'quotations_count' => Quotation::count(),
             'orders_count' => SalesOrder::count(),
             'order_items_count' => SalesOrderItem::count(),
             'shipments_count' => CommercialShipment::count(),
             'invoices_count' => Invoice::count(),
+            'credit_debit_notes_count' => CreditDebitNote::count(),
+            'purchase_orders_count' => PurchaseOrder::count(),
             'receipts_count' => PaymentReceipt::count(),
         ];
 

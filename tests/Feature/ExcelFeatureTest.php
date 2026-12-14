@@ -1,10 +1,14 @@
 <?php
 
+use App\Exports\CreditDebitNotesExport;
 use App\Exports\CustomersExport;
 use App\Exports\InvoicesExport;
 use App\Exports\MasterWorkbookExport;
 use App\Exports\ProductsExport;
+use App\Exports\PurchaseOrdersExport;
+use App\Exports\QuotationsExport;
 use App\Exports\SalesOrdersExport;
+use App\Exports\ShipmentsExport;
 use App\Models\Tenant;
 use App\Models\User;
 use Maatwebsite\Excel\Facades\Excel;
@@ -40,11 +44,15 @@ test('authenticated user can trigger excel workbook download', function () {
 
     Excel::assertDownloaded('ERP_Master_Export_'.date('Y-m-d').'.xlsx', function (MasterWorkbookExport $export) {
         $sheets = $export->sheets();
-        expect($sheets)->toHaveCount(4);
+        expect($sheets)->toHaveCount(8);
         expect($sheets[0])->toBeInstanceOf(CustomersExport::class);
         expect($sheets[1])->toBeInstanceOf(ProductsExport::class);
-        expect($sheets[2])->toBeInstanceOf(SalesOrdersExport::class);
-        expect($sheets[3])->toBeInstanceOf(InvoicesExport::class);
+        expect($sheets[2])->toBeInstanceOf(QuotationsExport::class);
+        expect($sheets[3])->toBeInstanceOf(SalesOrdersExport::class);
+        expect($sheets[4])->toBeInstanceOf(ShipmentsExport::class);
+        expect($sheets[5])->toBeInstanceOf(InvoicesExport::class);
+        expect($sheets[6])->toBeInstanceOf(CreditDebitNotesExport::class);
+        expect($sheets[7])->toBeInstanceOf(PurchaseOrdersExport::class);
 
         return true;
     });

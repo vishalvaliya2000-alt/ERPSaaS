@@ -29,33 +29,64 @@ class OrderController extends Controller
         $this->documentService = $documentService;
     }
 
-    public function index()
+    public function index(Request $request)
     {
-        $this->requireTenantContext();
+        $tenantId = $this->requireTenantContext();
 
-        $orders = SalesOrder::with(['customer', 'items.product', 'shipments.items', 'invoices', 'paymentReceipts', 'revisions', 'poDocument.activeVersion'])
-            ->orderByDesc('order_date')
+        $search = trim((string) $request->query('q', ''));
+        $customerId = $request->query('customer_id');
+
+        $orderTotals = DB::table('sales_orders')
+            ->where('tenant_id', $tenantId)
+            ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(total_amount), 0) as total_val')
+            ->first();
+
+        $totalOrdersCount = (int) ($orderTotals->cnt ?? 0);
+        $totalCommittedValue = (float) ($orderTotals->total_val ?? 0);
+
+        $lineBreakdown = DB::table('sales_orders as so')
+            ->leftJoin('sales_order_items as soi', function ($join) use ($tenantId) {
+                $join->on('soi.sales_order_id', '=', 'so.id')->where('soi.tenant_id', '=', $tenantId);
+            })
+            ->where('so.tenant_id', $tenantId)
+            ->groupBy('so.id', 'so.status')
+            ->selectRaw('so.id, so.status, COALESCE(SUM(soi.order_qty), 0) as oqty, COALESCE(SUM(soi.shipped_qty), 0) as sqty, COALESCE(SUM(soi.balance_qty), 0) as bqty')
             ->get();
+
+        $pendingOrdersCount = $lineBreakdown->filter(fn ($r) => (float) $r->sqty == 0 && (float) $r->oqty > 0)->count();
+        $partialOrdersCount = $lineBreakdown->filter(fn ($r) => (float) $r->sqty > 0 && (float) $r->bqty > 0)->count();
+        $completedOrdersCount = $lineBreakdown->filter(fn ($r) => (float) $r->bqty <= 0 || $r->status === 'COMPLETED')->count();
+
+        $totalCommittedQty = (float) $lineBreakdown->sum('oqty');
+        $totalShippedQty = (float) $lineBreakdown->sum('sqty');
+        $totalPendingQty = (float) $lineBreakdown->sum('bqty');
+        $overallFulfillmentPct = $totalCommittedQty > 0 ? round(($totalShippedQty / $totalCommittedQty) * 100, 1) : 0;
+
+        $ordersQuery = SalesOrder::with(['customer', 'items.product', 'shipments.items', 'invoices', 'paymentReceipts', 'revisions', 'poDocument.activeVersion'])
+            ->orderByDesc('order_date');
+
+        if ($customerId !== null && $customerId !== '' && ctype_digit((string) $customerId)) {
+            $ordersQuery->where('customer_id', (int) $customerId);
+        }
+
+        if ($search !== '') {
+            $ordersQuery->where(function ($q) use ($search) {
+                $q->where('order_number', 'like', "%{$search}%")
+                    ->orWhere('po_number', 'like', "%{$search}%")
+                    ->orWhereHas('customer', fn ($c) => $c->where('company_name', 'like', "%{$search}%"));
+            });
+        }
+
+        $orders = $ordersQuery->paginate(25)->withQueryString();
 
         $customers = Customer::orderBy('company_name')->get();
         $products = Product::where('is_active', true)->orderBy('product_name')->get();
-
-        // High-level fulfillment & order book metrics
-        $totalOrdersCount = $orders->count();
-        $pendingOrdersCount = $orders->filter(fn ($o) => (float) $o->items->sum('shipped_qty') == 0 && (float) $o->items->sum('order_qty') > 0)->count();
-        $partialOrdersCount = $orders->filter(fn ($o) => (float) $o->items->sum('shipped_qty') > 0 && (float) $o->items->sum('balance_qty') > 0)->count();
-        $completedOrdersCount = $orders->filter(fn ($o) => (float) $o->items->sum('balance_qty') <= 0 || $o->status === 'COMPLETED')->count();
-
-        $totalCommittedValue = (float) $orders->sum('total_amount');
-        $totalCommittedQty = (float) $orders->reduce(fn ($carry, $o) => $carry + $o->items->sum('order_qty'), 0);
-        $totalShippedQty = (float) $orders->reduce(fn ($carry, $o) => $carry + $o->items->sum('shipped_qty'), 0);
-        $totalPendingQty = (float) $orders->reduce(fn ($carry, $o) => $carry + $o->items->sum('balance_qty'), 0);
-        $overallFulfillmentPct = $totalCommittedQty > 0 ? round(($totalShippedQty / $totalCommittedQty) * 100, 1) : 0;
 
         return view('orders.index', compact(
             'orders',
             'customers',
             'products',
+            'search',
             'totalOrdersCount',
             'pendingOrdersCount',
             'partialOrdersCount',

@@ -14,10 +14,14 @@
             <p class="text-xs text-neutral-500 font-medium">Mahuva & Bhavnagar APMC traders, garlic/onion farmers, and packaging suppliers</p>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+            <form method="GET" action="{{ route('vendors.index') }}" class="flex items-center gap-2">
+                <input type="text" name="q" value="{{ $search ?? '' }}" placeholder="Search vendor, code, GSTIN..."
+                    class="px-3 py-2 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#091315] w-52">
+            </form>
             <button
                 @click="showAddModal = true"
-                class="px-4 py-2 bg-[#f53003] hover:bg-[#c42602] text-white font-bold text-xs rounded-xl shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer shrink-0"
+                class="px-4 py-2 bg-[#091315] hover:bg-black text-[#D7FF53] font-bold text-xs rounded-full shadow-2xs transition-colors flex items-center gap-1.5 cursor-pointer shrink-0 border border-neutral-800"
             >
                 <span>+ Add New Vendor</span>
             </button>
@@ -27,7 +31,7 @@
     <!-- Vendors Table / Directory -->
     <div class="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
         <div class="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <span class="text-xs font-bold text-slate-700">Suppliers Directory ({{ $vendors->count() }})</span>
+            <span class="text-xs font-bold text-slate-700">Suppliers Directory ({{ method_exists($vendors, 'total') ? $vendors->total() : $vendors->count() }})</span>
             <span class="text-[11px] text-slate-500">Track APMC mandi inward supplies, payment terms, and GST details</span>
         </div>
 
@@ -99,6 +103,11 @@
                     </tbody>
                 </table>
             </div>
+            @if(method_exists($vendors, 'links'))
+                <div class="p-4 border-t border-slate-200">
+                    {{ $vendors->links() }}
+                </div>
+            @endif
         @endif
     </div>
 

@@ -18,19 +18,35 @@ use Illuminate\Support\Facades\Log;
 
 class QuotationController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
         $this->requireTenantContext();
 
-        $quotations = Quotation::with(['customer', 'lead', 'items.product'])
-            ->orderByDesc('quotation_date')
-            ->get();
+        $search = trim((string) $request->query('q', ''));
+        $status = strtoupper((string) $request->query('status', 'ALL'));
+
+        $query = Quotation::with(['customer', 'lead', 'items.product'])
+            ->orderByDesc('quotation_date');
+
+        if ($status !== '' && $status !== 'ALL') {
+            $query->where('status', $status);
+        }
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('quotation_number', 'like', "%{$search}%")
+                    ->orWhere('recipient_company', 'like', "%{$search}%")
+                    ->orWhere('recipient_name', 'like', "%{$search}%");
+            });
+        }
+
+        $quotations = $query->paginate(25)->withQueryString();
 
         $products = Product::where('is_active', true)->get();
         $customers = Customer::all();
         $leads = Lead::all();
 
-        return view('quotations.index', compact('quotations', 'products', 'customers', 'leads'));
+        return view('quotations.index', compact('quotations', 'products', 'customers', 'leads', 'search', 'status'));
     }
 
     public function show($id)

@@ -229,7 +229,7 @@ class ProductController extends Controller
             });
         }
 
-        $products = $query->get();
+        $products = $query->paginate(25)->withQueryString();
         $categories = ProductCategory::all();
 
         return view('products.index', compact('products', 'categories', 'category', 'search'));

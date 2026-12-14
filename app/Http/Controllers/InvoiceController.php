@@ -33,11 +33,25 @@ class InvoiceController extends Controller
         $this->documentService = $documentService;
     }
 
-    public function index()
+    public function index(Request $request)
     {
         $this->requireTenantContext();
 
-        $invoices = Invoice::with([
+        $search = trim((string) $request->query('q', ''));
+
+        $invoiceSummaries = Invoice::with('creditDebitNotes')
+            ->get(['id', 'status', 'total_amount', 'amount_received', 'due_date']);
+
+        $allInvoicesCount = $invoiceSummaries->count();
+        $totalBilled = $invoiceSummaries->sum('total_amount');
+        $totalReceived = $invoiceSummaries->sum('amount_received');
+        $totalOutstanding = $invoiceSummaries->sum(fn ($i) => $i->adjusted_balance_due);
+        $pendingCount = $invoiceSummaries->filter(fn ($i) => ! $i->is_settled && $i->adjusted_balance_due > 0)->count();
+        $unpaidCount = $pendingCount;
+        $overdueCount = $invoiceSummaries->filter(fn ($i) => ! $i->is_settled && $i->adjusted_balance_due > 0 && $i->due_date && $i->due_date->isPast())->count();
+        $paidCount = $invoiceSummaries->filter(fn ($i) => $i->status === 'PAID' || $i->is_settled)->count();
+
+        $invoicesQuery = Invoice::with([
             'customer',
             'salesOrder.shipments.items.salesOrderItem.salesOrder',
             'commercialShipment.items.salesOrderItem.salesOrder',
@@ -47,13 +61,25 @@ class InvoiceController extends Controller
             'items.salesOrder',
             'invoiceDocument.activeVersion',
             'documents.activeVersion',
-        ])->orderByDesc('invoice_date')->get();
-        $receipts = PaymentReceipt::with(['customer', 'invoice'])->orderByDesc('receipt_date')->get();
+        ])->orderByDesc('invoice_date');
 
-        $totalBilled = $invoices->sum('total_amount');
-        $totalReceived = $invoices->sum('amount_received');
-        $totalOutstanding = $invoices->sum(fn ($i) => $i->adjusted_balance_due);
-        $pendingCount = $invoices->filter(fn ($i) => ! $i->is_settled && $i->adjusted_balance_due > 0)->count();
+        if ($search !== '') {
+            $invoicesQuery->where(function ($q) use ($search) {
+                $q->where('invoice_number', 'like', "%{$search}%")
+                    ->orWhere('linked_po_numbers', 'like', "%{$search}%")
+                    ->orWhereHas('customer', fn ($c) => $c->where('company_name', 'like', "%{$search}%"));
+            });
+        }
+
+        $invoices = $invoicesQuery->paginate(25)->withQueryString();
+
+        $receiptsCount = PaymentReceipt::count();
+        $bankCreditsCount = PaymentReceipt::where('payment_mode', '!=', 'ADVANCE_OFFSET')->count();
+        $advanceOffsetsCount = PaymentReceipt::where('payment_mode', 'ADVANCE_OFFSET')->count();
+        $receipts = PaymentReceipt::with(['customer', 'invoice'])
+            ->orderByDesc('receipt_date')
+            ->paginate(20, ['*'], 'receipts_page')
+            ->withQueryString();
 
         $customers = Customer::orderBy('company_name')->get();
         $products = Product::orderBy('product_name')->get();
@@ -169,7 +195,28 @@ class InvoiceController extends Controller
             'payment_terms_days' => (int) ($c->payment_terms_days ?? 30),
         ])->toArray();
 
-        return view('invoices.index', compact('invoices', 'receipts', 'totalBilled', 'totalReceived', 'totalOutstanding', 'pendingCount', 'customers', 'products', 'orders', 'shipments', 'shipmentOptions', 'customerOrdersData', 'customersMap'));
+        return view('invoices.index', compact(
+            'invoices',
+            'receipts',
+            'totalBilled',
+            'totalReceived',
+            'totalOutstanding',
+            'pendingCount',
+            'allInvoicesCount',
+            'unpaidCount',
+            'overdueCount',
+            'paidCount',
+            'receiptsCount',
+            'bankCreditsCount',
+            'advanceOffsetsCount',
+            'customers',
+            'products',
+            'orders',
+            'shipments',
+            'shipmentOptions',
+            'customerOrdersData',
+            'customersMap'
+        ));
     }
 
     public function store(Request $request)

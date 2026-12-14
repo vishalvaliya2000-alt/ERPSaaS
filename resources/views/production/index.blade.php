@@ -31,7 +31,7 @@
 
         <div class="bg-white p-4 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs">
             <span class="text-xs font-bold text-slate-400 uppercase tracking-wider block">Active QA Batches</span>
-            <p class="text-2xl font-black text-brand-600 mt-1">{{ count($batches) }} Batches</p>
+            <p class="text-2xl font-black text-[#091315] mt-1">{{ $totalBatchesCount ?? $batches->count() }} Batches</p>
             <p class="text-[11px] text-slate-500 font-bold mt-0.5">Export Grade A+ Quality Approved</p>
         </div>
 
@@ -90,13 +90,18 @@
                 </tbody>
             </table>
         </div>
+        @if(method_exists($batches, 'links'))
+            <div class="p-4 border-t border-slate-200">
+                {{ $batches->links() }}
+            </div>
+        @endif
     </div>
 
     <!-- Production & QA Batches History Table -->
     <div class="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
         <div class="p-4 border-b border-slate-200 flex items-center justify-between">
             <h3 class="font-bold text-sm text-slate-900">Production &amp; QA Batch Log</h3>
-            <span class="text-xs text-slate-500">{{ count($batches) }} batch(es)</span>
+            <span class="text-xs text-slate-500">{{ $totalBatchesCount ?? $batches->count() }} batch(es)</span>
         </div>
         <div class="overflow-x-auto touch-scroll">
             <table class="w-full text-left text-xs border-collapse">
@@ -134,6 +139,11 @@
                 </tbody>
             </table>
         </div>
+        @if(method_exists($batches, 'links'))
+            <div class="p-4 border-t border-slate-200">
+                {{ $batches->links() }}
+            </div>
+        @endif
     </div>
 
     <!-- Register Batch Modal -->

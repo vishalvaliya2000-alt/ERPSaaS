@@ -170,6 +170,9 @@ Route::middleware('auth')->group(function () {
     // 12. Follow-up Tasks & Next Action Engine
     Route::get('/tasks', [TaskController::class, 'index'])->name('tasks.index');
     Route::post('/tasks', [TaskController::class, 'store'])->name('tasks.store');
+    Route::post('/tasks/{id}/update', [TaskController::class, 'update'])->name('tasks.update');
+    Route::post('/tasks/{id}/snooze', [TaskController::class, 'snooze'])->name('tasks.snooze');
+    Route::post('/tasks/{id}/delete', [TaskController::class, 'destroy'])->name('tasks.destroy');
     Route::post('/tasks/{id}/complete', [TaskController::class, 'complete'])->name('tasks.complete');
 
     // 13. Production & Quality Batches

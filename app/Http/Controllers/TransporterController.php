@@ -9,13 +9,25 @@ use Illuminate\Support\Facades\Log;
 
 class TransporterController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
         $this->requireTenantContext();
 
-        $transporters = Transporter::orderBy('transporter_name')->get();
+        $search = trim((string) $request->query('q', ''));
+        $query = Transporter::orderBy('transporter_name');
 
-        return view('transporters.index', compact('transporters'));
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('transporter_name', 'like', "%{$search}%")
+                    ->orWhere('contact_person', 'like', "%{$search}%")
+                    ->orWhere('transporter_id_gst', 'like', "%{$search}%")
+                    ->orWhere('city', 'like', "%{$search}%");
+            });
+        }
+
+        $transporters = $query->paginate(25)->withQueryString();
+
+        return view('transporters.index', compact('transporters', 'search'));
     }
 
     public function store(Request $request)

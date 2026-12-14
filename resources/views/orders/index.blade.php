@@ -554,6 +554,12 @@
         @endforelse
     </div>
 
+    @if(method_exists($orders, 'links'))
+        <div class="pt-2">
+            {{ $orders->links() }}
+        </div>
+    @endif
+
     <!-- 5. MULTI-ITEM CREATE SALES ORDER MODAL -->
     <template x-teleport="body">
         <div x-show="isNewOrderOpen" x-cloak class="fixed inset-0 z-[100] bg-black/60 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
@@ -1103,7 +1109,7 @@
                                         </tr>
                                     </thead>
                                     <tbody class="divide-y divide-slate-100">
-                                        <template x-for="item in getComparisonItems()" :key="item.product_id">
+                                        <template x-for="(item, cmpIdx) in getComparisonItems()" :key="item.product_id + '-' + cmpIdx">
                                             <tr class="hover:bg-slate-50/70 transition-colors">
                                                 <td class="py-2.5 px-3">
                                                     <div class="font-bold text-slate-900" x-text="item.product_name"></div>

@@ -10,7 +10,7 @@
             <div class="flex items-center gap-2 mb-1">
                 <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#F5F6F8] text-neutral-600 border border-neutral-200/80 font-mono uppercase tracking-wider">Logistics</span>
                 <span class="text-xs text-neutral-300">·</span>
-                <span class="text-xs text-neutral-500 font-medium">{{ count($shipments) }} Total Dispatches</span>
+                <span class="text-xs text-neutral-500 font-medium">{{ $totalShipmentsCount ?? $shipments->count() }} Total Dispatches</span>
             </div>
             <div class="flex items-center gap-3">
                 <div class="w-11 h-11 rounded-2xl bg-[#091315] text-[#D7FF53] flex items-center justify-center font-black text-base shrink-0 shadow-xs border border-neutral-800 font-display">
@@ -68,7 +68,7 @@
                 class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
             >
                 <span>All Consignments</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'ALL' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-neutral-200 text-neutral-700'">{{ count($shipments) }}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'ALL' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-neutral-200 text-neutral-700'">{{ $totalShipmentsCount ?? $shipments->count() }}</span>
             </button>
 
             <button
@@ -78,7 +78,7 @@
                 class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
             >
                 <span>📅 Scheduled</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'SCHEDULED' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-amber-100 text-amber-800'">{{ $shipments->where('status', 'SCHEDULED')->count() }}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'SCHEDULED' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-amber-100 text-amber-800'">{{ $scheduledCount ?? $shipments->where('status', 'SCHEDULED')->count() }}</span>
             </button>
 
             <button
@@ -88,7 +88,7 @@
                 class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
             >
                 <span>🚚 In Transit</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'IN_TRANSIT' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-blue-100 text-blue-800'">{{ $shipments->where('status', 'IN_TRANSIT')->count() }}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'IN_TRANSIT' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-blue-100 text-blue-800'">{{ $inTransitCount ?? $shipments->where('status', 'IN_TRANSIT')->count() }}</span>
             </button>
 
             <button
@@ -98,7 +98,7 @@
                 class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
             >
                 <span>✓ Delivered</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'DELIVERED' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-emerald-100 text-emerald-800'">{{ $shipments->where('status', 'DELIVERED')->count() }}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'DELIVERED' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-emerald-100 text-emerald-800'">{{ $deliveredCount ?? $shipments->where('status', 'DELIVERED')->count() }}</span>
             </button>
         </div>
 
@@ -584,6 +584,12 @@
             </table>
         </div>
     </div>
+
+    @if(method_exists($shipments, 'links'))
+        <div class="pt-2">
+            {{ $shipments->links() }}
+        </div>
+    @endif
 
     <!-- Create Shipment Modal (Multi-PO, Freight Type & LR Upload Support) -->
     <template x-teleport="body">

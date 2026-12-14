@@ -18,13 +18,14 @@ class ProductionController extends Controller
         $this->requireTenantContext();
 
         $stocks = InventoryStock::with('product.category')->orderByDesc('current_stock_qty')->get();
-        $batches = ProductionBatch::with('product')->orderByDesc('production_date')->get();
+        $batches = ProductionBatch::with('product')->orderByDesc('production_date')->paginate(20)->withQueryString();
         $products = Product::where('is_active', true)->get();
 
+        $totalBatchesCount = $batches->total();
         $totalStockKg = $stocks->sum('current_stock_qty');
         $lowStockCount = $stocks->filter(fn ($s) => $s->current_stock_qty <= $s->min_threshold_qty)->count();
 
-        return view('production.index', compact('stocks', 'batches', 'products', 'totalStockKg', 'lowStockCount'));
+        return view('production.index', compact('stocks', 'batches', 'products', 'totalStockKg', 'lowStockCount', 'totalBatchesCount'));
     }
 
     public function storeBatch(Request $request)

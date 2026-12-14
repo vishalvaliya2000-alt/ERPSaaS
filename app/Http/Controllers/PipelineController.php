@@ -17,11 +17,22 @@ use Illuminate\Support\Facades\Log;
 
 class PipelineController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
         $this->requireTenantContext();
 
-        $leads = Lead::with('followups')->orderByDesc('updated_at')->get();
+        $search = trim((string) $request->query('q', ''));
+        $query = Lead::with('followups')->orderByDesc('updated_at');
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('company_name', 'like', "%{$search}%")
+                    ->orWhere('contact_person', 'like', "%{$search}%")
+                    ->orWhere('city', 'like', "%{$search}%");
+            });
+        }
+
+        $leads = $query->limit(250)->get();
         $products = Product::where('is_active', true)->get();
 
         $activeLeads = $leads->whereNotIn('stage', ['WON', 'LOST']);

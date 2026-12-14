@@ -30,19 +30,41 @@ class ShipmentController extends Controller
         $this->documentService = $documentService;
     }
 
-    public function index()
+    public function index(Request $request)
     {
-        $this->requireTenantContext();
+        $tenantId = $this->requireTenantContext();
 
-        $shipments = CommercialShipment::with([
+        $search = trim((string) $request->query('q', ''));
+
+        $statusCounts = DB::table('commercial_shipments')
+            ->where('tenant_id', $tenantId)
+            ->selectRaw('status, COUNT(*) as cnt')
+            ->groupBy('status')
+            ->pluck('cnt', 'status');
+
+        $totalShipmentsCount = (int) $statusCounts->sum();
+        $scheduledCount = (int) ($statusCounts['SCHEDULED'] ?? 0);
+        $inTransitCount = (int) ($statusCounts['IN_TRANSIT'] ?? 0);
+        $deliveredCount = (int) ($statusCounts['DELIVERED'] ?? 0);
+
+        $shipmentsQuery = CommercialShipment::with([
             'salesOrder.customer',
             'items.salesOrderItem.product',
             'items.salesOrderItem.salesOrder.customer',
             'lrDocument.activeVersion',
             'invoices',
-        ])
-            ->orderByDesc('shipment_date')
-            ->get();
+        ])->orderByDesc('shipment_date');
+
+        if ($search !== '') {
+            $shipmentsQuery->where(function ($q) use ($search) {
+                $q->where('lr_number', 'like', "%{$search}%")
+                    ->orWhere('shipment_number', 'like', "%{$search}%")
+                    ->orWhere('transporter', 'like', "%{$search}%")
+                    ->orWhereHas('salesOrder.customer', fn ($c) => $c->where('company_name', 'like', "%{$search}%"));
+            });
+        }
+
+        $shipments = $shipmentsQuery->paginate(25)->withQueryString();
 
         // Fetch all open orders with their pending line items (> 0 KG)
         $openOrders = SalesOrder::with(['customer', 'items' => function ($q) {
@@ -73,7 +95,16 @@ class ShipmentController extends Controller
 
         $transporters = Transporter::where('is_active', true)->orderBy('transporter_name')->get();
 
-        return view('shipments.index', compact('shipments', 'openOrders', 'availableItems', 'transporters'));
+        return view('shipments.index', compact(
+            'shipments',
+            'openOrders',
+            'availableItems',
+            'transporters',
+            'totalShipmentsCount',
+            'scheduledCount',
+            'inTransitCount',
+            'deliveredCount'
+        ));
     }
 
     public function store(Request $request)

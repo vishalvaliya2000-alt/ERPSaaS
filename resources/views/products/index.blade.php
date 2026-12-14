@@ -34,7 +34,7 @@
     <!-- Products Table -->
     <div class="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
         <div class="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <span class="text-xs font-bold text-slate-700">Catalog SKUs ({{ $products->count() }})</span>
+            <span class="text-xs font-bold text-slate-700">Catalog SKUs ({{ method_exists($products, 'total') ? $products->total() : $products->count() }})</span>
             <span class="text-[11px] text-slate-500">Click document badges to preview, download, or share technical specs & certificates</span>
         </div>
 
@@ -208,6 +208,11 @@
                 </tbody>
             </table>
         </div>
+        @if(method_exists($products, 'links'))
+        <div class="p-4 border-t border-slate-200">
+            {{ $products->links() }}
+        </div>
+        @endif
         @endif
     </div>
 

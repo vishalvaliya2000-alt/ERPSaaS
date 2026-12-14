@@ -13,12 +13,18 @@
             </p>
         </div>
 
-        <button
-            @click="isNewSampleOpen = true"
-            class="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#f53003] hover:bg-[#c42602] shadow-xs transition-colors cursor-pointer shrink-0"
-        >
-            + Dispatch New Sample
-        </button>
+        <div class="flex items-center gap-2 flex-wrap">
+            <form method="GET" action="{{ route('samples.index') }}" class="flex items-center gap-2">
+                <input type="text" name="q" value="{{ $search ?? '' }}" placeholder="Search Sample #, AWB, client..."
+                    class="px-3 py-1.5 text-xs border border-neutral-200 rounded-xl focus:ring-2 focus:ring-[#091315] w-48">
+            </form>
+            <button
+                @click="isNewSampleOpen = true"
+                class="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold text-[#D7FF53] bg-[#091315] hover:bg-black shadow-2xs border border-neutral-800 transition-colors cursor-pointer shrink-0"
+            >
+                + Dispatch New Sample
+            </button>
+        </div>
     </div>
 
     <!-- Samples Grid -->
@@ -45,7 +51,7 @@
                                     {{ $s->sample_number }}
                                 </span>
                             </div>
-                            <a href="{{ $s->customer_id ? route('customers.show', $s->customer_id) : '#' }}" class="text-xs font-bold text-brand-600 hover:underline">
+                            <a href="{{ $s->customer_id ? route('customers.show', $s->customer_id) : '#' }}" class="text-xs font-bold text-slate-900 hover:underline">
                                 {{ $s->customer->company_name ?? 'Prospect' }}
                             </a>
                         </div>
@@ -118,6 +124,12 @@
             </div>
         @endforeach
     </div>
+
+    @if(method_exists($samples, 'links'))
+        <div class="pt-2">
+            {{ $samples->links() }}
+        </div>
+    @endif
 
     <!-- Dispatch Sample Modal -->
     <template x-teleport="body">

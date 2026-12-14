@@ -10,7 +10,7 @@
             <div class="flex items-center gap-2 mb-1">
                 <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#F5F6F8] text-neutral-600 border border-neutral-200/80 font-mono uppercase tracking-wider">Accounting</span>
                 <span class="text-xs text-neutral-300">·</span>
-                <span class="text-xs text-neutral-500 font-medium">{{ count($invoices) }} Invoices Issued</span>
+                <span class="text-xs text-neutral-500 font-medium">{{ $allInvoicesCount ?? $invoices->count() }} Invoices Issued</span>
             </div>
             <div class="flex items-center gap-3">
                 <div class="w-11 h-11 rounded-2xl bg-[#091315] text-[#D7FF53] flex items-center justify-center font-black text-base shrink-0 shadow-xs border border-neutral-800 font-display">
@@ -70,13 +70,13 @@
         <div class="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
             <span class="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block font-mono">Total Invoiced</span>
             <p class="text-2xl font-black text-neutral-900 mt-1 font-display">{{ formatINR($totalBilled) }}</p>
-            <p class="text-[11px] text-neutral-500 font-bold mt-1 font-mono">{{ count($invoices) }} Tax Invoices</p>
+            <p class="text-[11px] text-neutral-500 font-bold mt-1 font-mono">{{ $allInvoicesCount ?? $invoices->count() }} Tax Invoices</p>
         </div>
 
         <div class="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
             <span class="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block font-mono">Total Collections</span>
             <p class="text-2xl font-black text-emerald-600 mt-1 font-display">{{ formatINR($totalReceived) }}</p>
-            <p class="text-[11px] text-emerald-700 font-bold mt-1 font-mono">{{ count($receipts) }} Settlements</p>
+            <p class="text-[11px] text-emerald-700 font-bold mt-1 font-mono">{{ $receiptsCount ?? $receipts->count() }} Settlements</p>
         </div>
 
         <div class="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
@@ -97,7 +97,7 @@
                 class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
             >
                 <span>All Invoices</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'ALL' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-neutral-200 text-neutral-700'">{{ count($invoices) }}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'ALL' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-neutral-200 text-neutral-700'">{{ $allInvoicesCount ?? $invoices->count() }}</span>
             </button>
 
             <button
@@ -107,7 +107,7 @@
                 class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
             >
                 <span>⏳ Awaiting Payment</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'UNPAID' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-amber-100 text-amber-800'">{{ $invoices->filter(fn($i) => ! $i->is_settled && $i->adjusted_balance_due > 0)->count() }}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'UNPAID' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-amber-100 text-amber-800'">{{ $unpaidCount ?? $invoices->filter(fn($i) => ! $i->is_settled && $i->adjusted_balance_due > 0)->count() }}</span>
             </button>
 
             <button
@@ -117,7 +117,7 @@
                 class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
             >
                 <span>🚨 Overdue</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'OVERDUE' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-rose-100 text-rose-800'">{{ $invoices->filter(fn($i) => ! $i->is_settled && $i->adjusted_balance_due > 0 && $i->due_date->isPast())->count() }}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'OVERDUE' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-rose-100 text-rose-800'">{{ $overdueCount ?? $invoices->filter(fn($i) => ! $i->is_settled && $i->adjusted_balance_due > 0 && $i->due_date->isPast())->count() }}</span>
             </button>
 
             <button
@@ -127,7 +127,7 @@
                 class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
             >
                 <span>✓ Fully Settled</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'PAID' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-emerald-100 text-emerald-800'">{{ $invoices->filter(fn($i) => $i->status === 'PAID' || $i->is_settled)->count() }}</span>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'PAID' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-emerald-100 text-emerald-800'">{{ $paidCount ?? $invoices->filter(fn($i) => $i->status === 'PAID' || $i->is_settled)->count() }}</span>
             </button>
         </div>
 
@@ -642,6 +642,12 @@
         </div>
     </div>
 
+    @if(method_exists($invoices, 'links'))
+        <div>
+            {{ $invoices->links() }}
+        </div>
+    @endif
+
     <!-- 3. PAYMENT RECEIPTS AUDIT TABLE -->
     <div class="bg-white rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] overflow-hidden w-full">
         <div class="p-4 lg:p-5 border-b border-neutral-100 flex items-center justify-between">
@@ -651,11 +657,11 @@
             </div>
             <div class="flex items-center gap-2">
                 <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 font-mono">
-                    {{ $receipts->where('payment_mode', '!=', 'ADVANCE_OFFSET')->count() }} Bank Credits
+                    {{ $bankCreditsCount ?? $receipts->where('payment_mode', '!=', 'ADVANCE_OFFSET')->count() }} Bank Credits
                 </span>
-                @if($receipts->where('payment_mode', 'ADVANCE_OFFSET')->count() > 0)
+                @if(($advanceOffsetsCount ?? $receipts->where('payment_mode', 'ADVANCE_OFFSET')->count()) > 0)
                 <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200/60 font-mono">
-                    {{ $receipts->where('payment_mode', 'ADVANCE_OFFSET')->count() }} Offsets
+                    {{ $advanceOffsetsCount ?? $receipts->where('payment_mode', 'ADVANCE_OFFSET')->count() }} Offsets
                 </span>
                 @endif
             </div>
@@ -700,6 +706,11 @@
                 </tbody>
             </table>
         </div>
+        @if(method_exists($receipts, 'links'))
+            <div class="p-4 border-t border-neutral-100">
+                {{ $receipts->links() }}
+            </div>
+        @endif
     </div>
 
     <!-- Generate Invoice Modal (With Multi-PO Shipment Item Allocation) -->
@@ -767,7 +778,7 @@
                                                 x-model="item.selected"
                                                 @change="recalculateFromShipmentItems()"
                                                 :disabled="item.remaining_amount <= 0"
-                                                class="mt-0.5 rounded text-brand-600 cursor-pointer"
+                                                class="mt-0.5 rounded accent-[#091315] cursor-pointer"
                                             >
                                             <div>
                                                 <div class="flex items-center gap-2">

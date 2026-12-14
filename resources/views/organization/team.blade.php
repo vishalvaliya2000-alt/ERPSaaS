@@ -24,12 +24,17 @@
                 <span>+ Add Team Member</span>
             </button>
         </div>
+        @if(method_exists($members, 'links'))
+            <div class="p-4 border-t border-slate-100">
+                {{ $members->links() }}
+            </div>
+        @endif
     </div>
 
     <!-- Team Members Table -->
     <div class="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
         <div class="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <span class="text-xs font-bold text-slate-700">Active Members ({{ $members->count() }})</span>
+            <span class="text-xs font-bold text-slate-700">Active Members ({{ method_exists($members, 'total') ? $members->total() : $members->count() }})</span>
             <span class="text-[11px] text-slate-500">Each member only has access to {{ $tenant?->name }}</span>
         </div>
 
@@ -95,6 +100,11 @@
                 </div>
             @endforeach
         </div>
+        @if(method_exists($members, 'links'))
+            <div class="p-4 border-t border-slate-100">
+                {{ $members->links() }}
+            </div>
+        @endif
     </div>
 
     <!-- Invite Team Member Modal -->

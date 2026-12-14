@@ -13,12 +13,18 @@
             </p>
         </div>
 
-        <button
-            @click="isNewQuoteOpen = true"
-            class="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-[#f53003] hover:bg-[#c42602] shadow-xs transition-colors cursor-pointer shrink-0"
-        >
-            + Create New Quotation
-        </button>
+        <div class="flex items-center gap-2 flex-wrap">
+            <form method="GET" action="{{ route('quotations.index') }}" class="flex items-center gap-2">
+                <input type="text" name="q" value="{{ $search ?? '' }}" placeholder="Search Quote #, client..."
+                    class="px-3 py-1.5 text-xs border border-neutral-200 rounded-xl focus:ring-2 focus:ring-[#091315] w-44">
+            </form>
+            <button
+                @click="isNewQuoteOpen = true"
+                class="flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-bold text-[#D7FF53] bg-[#091315] hover:bg-black shadow-2xs border border-neutral-800 transition-colors cursor-pointer shrink-0"
+            >
+                + Create New Quotation
+            </button>
+        </div>
     </div>
 
     <!-- Quotations Table -->
@@ -62,7 +68,7 @@
                                 <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 uppercase">{{ $q->status }}</span>
                             </td>
                             <td class="p-3.5 text-right flex items-center justify-end gap-2">
-                                <a href="{{ route('quotations.show', $q->id) }}" class="px-3 py-1.5 rounded-lg text-xs font-bold text-brand-600 hover:text-brand-800 bg-brand-50 hover:bg-brand-100">
+                                <a href="{{ route('quotations.show', $q->id) }}" class="px-3 py-1.5 rounded-lg text-xs font-bold text-[#091315] hover:bg-[#D7FF53] bg-[#F3FED4] border border-[#D7FF53] transition-colors">
                                     View / Print →
                                 </a>
                                 @if(! in_array(strtoupper((string) $q->status), ['ACCEPTED', 'CONVERTED'], true))
@@ -85,6 +91,11 @@
                 </tbody>
             </table>
         </div>
+        @if(method_exists($quotations, 'links'))
+            <div class="p-4 border-t border-slate-200">
+                {{ $quotations->links() }}
+            </div>
+        @endif
     </div>
 
     <!-- Create Quotation Modal -->

@@ -22,12 +22,25 @@ class TaskController extends Controller
     {
         $this->requireTenantContext();
 
-        $status = $request->query('status', 'PENDING');
-        $priority = $request->query('priority', 'ALL');
+        $status = strtoupper((string) $request->query('status', 'PENDING'));
+        if (! in_array($status, ['PENDING', 'COMPLETED', 'SNOOZED', 'ALL'], true)) {
+            $status = 'PENDING';
+        }
+
+        $priority = strtoupper((string) $request->query('priority', 'ALL'));
+        if (! in_array($priority, ['ALL', 'URGENT', 'HIGH', 'MEDIUM', 'LOW'], true)) {
+            $priority = 'ALL';
+        }
+
+        $search = trim((string) $request->query('q', ''));
 
         $query = FollowupTask::with(['customer', 'lead'])->orderBy('due_date');
 
-        if ($status !== 'ALL') {
+        if ($status === 'SNOOZED') {
+            $query->where('status', 'PENDING')
+                ->whereNotNull('snooze_until')
+                ->where('snooze_until', '>', Carbon::now());
+        } elseif ($status !== 'ALL') {
             $query->where('status', $status);
         }
 
@@ -35,9 +48,18 @@ class TaskController extends Controller
             $query->where('priority', $priority);
         }
 
-        $tasks = $query->get();
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('reason', 'like', "%{$search}%")
+                    ->orWhere('next_action', 'like', "%{$search}%")
+                    ->orWhereHas('customer', fn ($c) => $c->where('company_name', 'like', "%{$search}%"))
+                    ->orWhereHas('lead', fn ($l) => $l->where('company_name', 'like', "%{$search}%"));
+            });
+        }
 
-        return view('tasks.index', compact('tasks', 'status', 'priority'));
+        $tasks = $query->paginate(25)->withQueryString();
+
+        return view('tasks.index', compact('tasks', 'status', 'priority', 'search'));
     }
 
     public function store(Request $request)
@@ -48,11 +70,11 @@ class TaskController extends Controller
             'customer_name' => 'nullable|string',
             'customer_id' => ['nullable', 'integer', $this->tenantExists('customers', 'id', $tenantId)],
             'lead_id' => ['nullable', 'integer', $this->tenantExists('leads', 'id', $tenantId)],
-            'reason' => 'required|string',
-            'next_action' => 'required|string',
-            'priority' => 'nullable|string',
+            'reason' => 'required|string|max:1000',
+            'next_action' => 'required|string|max:500',
+            'priority' => 'nullable|in:URGENT,HIGH,MEDIUM,LOW',
             'due_date' => 'required|date',
-            'type' => 'nullable|string',
+            'type' => 'nullable|string|max:60',
         ]);
 
         DB::beginTransaction();
@@ -107,6 +129,121 @@ class TaskController extends Controller
         }
     }
 
+    public function update(Request $request, $id)
+    {
+        $tenantId = $this->authorizeEffectiveRoles(['SALES', 'DISPATCH', 'ACCOUNTS'], 'Unauthorized: Viewers cannot update follow-up tasks.');
+
+        $validated = $request->validate([
+            'reason' => 'required|string|max:1000',
+            'next_action' => 'required|string|max:500',
+            'priority' => 'required|in:URGENT,HIGH,MEDIUM,LOW',
+            'due_date' => 'required|date',
+        ]);
+
+        try {
+            $task = FollowupTask::where('tenant_id', $tenantId)->findOrFail($id);
+            $this->assertSameTenant($task, $tenantId);
+
+            $task->update([
+                'reason' => $validated['reason'],
+                'next_action' => $validated['next_action'],
+                'priority' => $validated['priority'],
+                'due_date' => Carbon::parse($validated['due_date']),
+            ]);
+
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
+
+            if ($request->wantsJson()) {
+                return response()->json(['success' => true, 'task' => $task->fresh()]);
+            }
+
+            return back()->with('success', 'Follow-up task updated successfully.');
+        } catch (ModelNotFoundException $e) {
+            abort(404);
+        } catch (\Throwable $e) {
+            Log::error("Failed to update task #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
+
+            return back()->withInput()->with('error', $this->safeExceptionMessage($e, 'Failed to update task'));
+        }
+    }
+
+    public function snooze(Request $request, $id)
+    {
+        $tenantId = $this->authorizeEffectiveRoles(['SALES', 'DISPATCH', 'ACCOUNTS'], 'Unauthorized: Viewers cannot snooze follow-up tasks.');
+
+        $validated = $request->validate([
+            'snooze_days' => 'nullable|integer|min:1|max:90',
+            'snooze_until' => 'nullable|date|after_or_equal:today',
+        ]);
+
+        DB::beginTransaction();
+        try {
+            $task = FollowupTask::where('tenant_id', $tenantId)->findOrFail($id);
+            $this->assertSameTenant($task, $tenantId);
+
+            $targetDate = ! empty($validated['snooze_until'])
+                ? Carbon::parse($validated['snooze_until'])->startOfDay()->setHour(9)
+                : Carbon::now()->addDays((int) ($validated['snooze_days'] ?? 3))->startOfDay()->setHour(9);
+
+            $task->update([
+                'status' => 'PENDING',
+                'snooze_until' => $targetDate,
+                'due_date' => $targetDate,
+            ]);
+
+            if ($task->customer_id) {
+                ActivityLog::create([
+                    'customer_id' => $task->customer_id,
+                    'activity_type' => 'NOTE',
+                    'title' => "Task Snoozed: {$task->next_action}",
+                    'description' => 'Rescheduled until '.$targetDate->format('d M Y'),
+                ]);
+            }
+
+            DB::commit();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
+
+            if ($request->wantsJson()) {
+                return response()->json(['success' => true, 'task' => $task->fresh()]);
+            }
+
+            return back()->with('success', 'Task snoozed until '.$targetDate->format('d M Y').'.');
+        } catch (ModelNotFoundException $e) {
+            DB::rollBack();
+            abort(404);
+        } catch (\Throwable $e) {
+            DB::rollBack();
+            Log::error("Failed to snooze task #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
+
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to snooze task'));
+        }
+    }
+
+    public function destroy(Request $request, $id)
+    {
+        $tenantId = $this->authorizeEffectiveRoles(['SALES', 'DISPATCH', 'ACCOUNTS'], 'Unauthorized: Viewers cannot delete follow-up tasks.');
+
+        try {
+            $task = FollowupTask::where('tenant_id', $tenantId)->findOrFail($id);
+            $this->assertSameTenant($task, $tenantId);
+
+            $task->delete();
+            DashboardAnalyticsService::forgetTenantCache($tenantId);
+
+            if ($request->wantsJson()) {
+                return response()->json(['success' => true]);
+            }
+
+            return back()->with('success', 'Follow-up task deleted.');
+        } catch (ModelNotFoundException $e) {
+            abort(404);
+        } catch (\Throwable $e) {
+            Log::error("Failed to delete task #{$id}: ".$e->getMessage(), $this->safeRequestLogContext($request));
+
+            return back()->with('error', $this->safeExceptionMessage($e, 'Failed to delete task'));
+        }
+    }
+
     public function complete(Request $request, $id)
     {
         $tenantId = $this->authorizeEffectiveRoles(['SALES', 'DISPATCH', 'ACCOUNTS'], 'Unauthorized: Viewers cannot complete follow-up tasks.');
@@ -137,7 +274,8 @@ class TaskController extends Controller
         try {
             if (is_string($id) && str_starts_with($id, 'inv-')) {
                 $invId = (int) substr($id, 4);
-                $inv = Invoice::with('customer')->findOrFail($invId);
+                $inv = Invoice::with('customer')->where('tenant_id', $tenantId)->findOrFail($invId);
+                $this->assertSameTenant($inv, $tenantId);
                 $customerId = $inv->customer_id;
                 $taskType = 'PAYMENT_FOLLOWUP';
                 $entityType = 'INVOICE';
@@ -145,7 +283,8 @@ class TaskController extends Controller
                 $titleDesc = "Payment follow-up for Invoice {$inv->invoice_number}";
 
                 // Mark any pending tasks for this invoice as completed
-                FollowupTask::where('related_entity_type', 'INVOICE')
+                FollowupTask::where('tenant_id', $tenantId)
+                    ->where('related_entity_type', 'INVOICE')
                     ->where('related_entity_id', $inv->id)
                     ->where('status', 'PENDING')
                     ->update([
@@ -155,14 +294,16 @@ class TaskController extends Controller
                     ]);
             } elseif (is_string($id) && str_starts_with($id, 'lead-')) {
                 $lId = (int) substr($id, 5);
-                $lead = Lead::findOrFail($lId);
+                $lead = Lead::where('tenant_id', $tenantId)->findOrFail($lId);
+                $this->assertSameTenant($lead, $tenantId);
                 $leadId = $lead->id;
                 $taskType = 'LEAD_NURTURING';
                 $entityType = 'LEAD';
                 $entityId = $lead->id;
                 $titleDesc = "Prospect follow-up for {$lead->company_name}";
 
-                FollowupTask::where('lead_id', $lead->id)
+                FollowupTask::where('tenant_id', $tenantId)
+                    ->where('lead_id', $lead->id)
                     ->where('status', 'PENDING')
                     ->update([
                         'status' => 'COMPLETED',
@@ -171,14 +312,16 @@ class TaskController extends Controller
                     ]);
             } elseif (is_string($id) && str_starts_with($id, 'sample-')) {
                 $sId = (int) substr($id, 7);
-                $sample = Sample::with('customer')->findOrFail($sId);
+                $sample = Sample::with('customer')->where('tenant_id', $tenantId)->findOrFail($sId);
+                $this->assertSameTenant($sample, $tenantId);
                 $customerId = $sample->customer_id;
                 $taskType = 'SAMPLE_TRIAL';
                 $entityType = 'SAMPLE';
                 $entityId = $sample->id;
                 $titleDesc = 'Sample evaluation follow-up';
 
-                FollowupTask::where('related_entity_type', 'SAMPLE')
+                FollowupTask::where('tenant_id', $tenantId)
+                    ->where('related_entity_type', 'SAMPLE')
                     ->where('related_entity_id', $sample->id)
                     ->where('status', 'PENDING')
                     ->update([

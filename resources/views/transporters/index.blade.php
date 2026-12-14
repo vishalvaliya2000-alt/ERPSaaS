@@ -14,7 +14,11 @@
             <p class="text-xs text-neutral-500 font-medium">Manage transport agencies, branch offices, GSTIN, and dispatch contacts</p>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex items-center gap-2 flex-wrap">
+            <form method="GET" action="{{ route('transporters.index') }}" class="flex items-center gap-2">
+                <input type="text" name="q" value="{{ $search ?? '' }}" placeholder="Search transporter, city, GSTIN..."
+                    class="px-3 py-2 text-xs border border-slate-200 rounded-xl focus:ring-2 focus:ring-[#091315] w-52">
+            </form>
             <button
                 @click="showAddModal = true"
                 class="px-4 py-2 bg-[#091315] hover:bg-black text-[#D7FF53] font-bold text-xs rounded-full shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer border border-neutral-800"
@@ -27,7 +31,7 @@
     <!-- Transporters Table / Directory -->
     <div class="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
         <div class="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <span class="text-xs font-bold text-slate-700">Registered Transporters ({{ $transporters->count() }})</span>
+            <span class="text-xs font-bold text-slate-700">Registered Transporters ({{ method_exists($transporters, 'total') ? $transporters->total() : $transporters->count() }})</span>
             <span class="text-[11px] text-slate-500">Auto-populates transporter options in Shipments & LR generation</span>
         </div>
 
@@ -89,6 +93,11 @@
                     </tbody>
                 </table>
             </div>
+            @if(method_exists($transporters, 'links'))
+                <div class="p-4 border-t border-slate-200">
+                    {{ $transporters->links() }}
+                </div>
+            @endif
         @endif
     </div>
 
@@ -200,7 +209,7 @@
 
                     <div>
                         <label class="block font-bold text-neutral-700 mb-1">Branch Office Address</label>
-                        <textarea name="branch_address" rows="2" class="w-full px-3 py-2 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-[#091315] focus:outline-hidden" x-text="editTransporter ? editTransporter.branch_address : ''"></textarea>
+                        <textarea name="branch_address" rows="2" class="w-full px-3 py-2 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-[#091315] focus:outline-hidden" :value="editTransporter ? editTransporter.branch_address : ''"></textarea>
                     </div>
 
                     <div class="flex justify-end gap-2 pt-3 border-t border-neutral-100">

@@ -11,13 +11,26 @@ use Illuminate\Support\Facades\Log;
 
 class VendorController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
         $this->requireTenantContext();
 
-        $vendors = Vendor::orderBy('company_name')->get();
+        $search = trim((string) $request->query('q', ''));
+        $query = Vendor::orderBy('company_name');
 
-        return view('vendors.index', compact('vendors'));
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('company_name', 'like', "%{$search}%")
+                    ->orWhere('vendor_code', 'like', "%{$search}%")
+                    ->orWhere('contact_person', 'like', "%{$search}%")
+                    ->orWhere('gstin', 'like', "%{$search}%")
+                    ->orWhere('city', 'like', "%{$search}%");
+            });
+        }
+
+        $vendors = $query->paginate(25)->withQueryString();
+
+        return view('vendors.index', compact('vendors', 'search'));
     }
 
     public function store(Request $request)

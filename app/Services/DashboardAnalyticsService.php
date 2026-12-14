@@ -383,6 +383,15 @@ class DashboardAnalyticsService
             ->when(! empty($filters['customer_id']) && $filters['customer_id'] !== 'all', function ($q) use ($filters) {
                 $q->where('customer_id', (int) $filters['customer_id']);
             })
+            ->when(! empty($filters['product_id']) && $filters['product_id'] !== 'all', function ($q) use ($tenantId, $filters) {
+                $q->whereExists(function ($sub) use ($tenantId, $filters) {
+                    $sub->select(DB::raw(1))
+                        ->from('invoice_items as ii')
+                        ->whereColumn('ii.invoice_id', 'invoices.id')
+                        ->where('ii.tenant_id', $tenantId)
+                        ->where('ii.product_id', (int) $filters['product_id']);
+                });
+            })
             ->selectRaw("{$fyStartExpr} AS fy_start_year, COALESCE(SUM(total_amount), 0) AS total_sales, COUNT(*) AS invoice_count")
             ->groupByRaw($fyStartExpr)
             ->get();
@@ -465,6 +474,15 @@ class DashboardAnalyticsService
             ])
             ->when(! empty($filters['customer_id']) && $filters['customer_id'] !== 'all', function ($q) use ($filters) {
                 $q->where('customer_id', (int) $filters['customer_id']);
+            })
+            ->when(! empty($filters['product_id']) && $filters['product_id'] !== 'all', function ($q) use ($tenantId, $filters) {
+                $q->whereExists(function ($sub) use ($tenantId, $filters) {
+                    $sub->select(DB::raw(1))
+                        ->from('invoice_items as ii')
+                        ->whereColumn('ii.invoice_id', 'invoices.id')
+                        ->where('ii.tenant_id', $tenantId)
+                        ->where('ii.product_id', (int) $filters['product_id']);
+                });
             })
             ->selectRaw("{$ymExpr} AS ym, COALESCE(SUM(total_amount), 0) AS total_sales, COUNT(*) AS invoice_count")
             ->groupByRaw($ymExpr)
@@ -607,6 +625,9 @@ class DashboardAnalyticsService
             })
             ->when(! empty($filters['customer_id']) && $filters['customer_id'] !== 'all', function ($q) use ($filters) {
                 $q->where('i.customer_id', (int) $filters['customer_id']);
+            })
+            ->when(! empty($filters['product_id']) && $filters['product_id'] !== 'all', function ($q) use ($filters) {
+                $q->where('ii.product_id', (int) $filters['product_id']);
             })
             ->selectRaw('COALESCE(ii.product_id, 0) AS prod_id, p.product_name, p.product_code, p.uom, COALESCE(SUM(ii.amount), 0) AS revenue, COALESCE(SUM(ii.quantity), 0) AS quantity')
             ->groupByRaw('COALESCE(ii.product_id, 0), p.product_name, p.product_code, p.uom')
@@ -753,6 +774,15 @@ class DashboardAnalyticsService
             ->when(! empty($filters['customer_id']) && $filters['customer_id'] !== 'all', function ($q) use ($filters) {
                 $q->where('i.customer_id', (int) $filters['customer_id']);
             })
+            ->when(! empty($filters['product_id']) && $filters['product_id'] !== 'all', function ($q) use ($tenantId, $filters) {
+                $q->whereExists(function ($sub) use ($tenantId, $filters) {
+                    $sub->select(DB::raw(1))
+                        ->from('invoice_items as ii')
+                        ->whereColumn('ii.invoice_id', 'i.id')
+                        ->where('ii.tenant_id', $tenantId)
+                        ->where('ii.product_id', (int) $filters['product_id']);
+                });
+            })
             ->selectRaw("{$invYmExpr} AS ym, COALESCE(SUM(i.total_amount), 0) AS invoiced, COALESCE(SUM({$adjBalSql}), 0) AS outstanding")
             ->groupByRaw($invYmExpr)
             ->get();
@@ -849,16 +879,19 @@ class DashboardAnalyticsService
 
         $totalPipelineValue = 0.0;
         $totalLeads = 0;
+        $lostLeadsCount = 0;
 
         foreach ($rows as $row) {
             $cnt = (int) $row->cnt;
             $val = (float) $row->total_val;
-            $totalLeads += $cnt;
             $stg = $row->stage ?? 'LEAD';
             if (isset($stages[$stg])) {
+                $totalLeads += $cnt;
                 $stages[$stg]['count'] = $cnt;
                 $stages[$stg]['value'] = $val;
                 $totalPipelineValue += $val;
+            } elseif ($stg === 'LOST') {
+                $lostLeadsCount += $cnt;
             }
         }
 
@@ -873,6 +906,7 @@ class DashboardAnalyticsService
         return [
             'stages' => $stagesList,
             'total_leads_count' => $totalLeads,
+            'lost_leads_count' => $lostLeadsCount,
             'total_pipeline_value' => $totalPipelineValue,
         ];
     }
