@@ -148,3 +148,36 @@ All prioritized Phase 2.8 application/security closures above were implemented a
 - **Open (Deferred UI Redesign, Feature Expansion, Sync Infra & Historical DB Design):** `25` groups (`FUNC-M05`, `FUNC-M08`, `API-H07`, `API-H09`, `API-M03`, `API-M06`, `DB-M04`, `DB-M05` *(operational)*, `DB-L01..L04` *(historical immutable)*, `PERF-H01`, `PERF-H03`, `PERF-H05`, `UI-C01`, `UI-H01..H05`, `UI-H10..H11`, `UI-H13`, `UI-M01..M05`, `UI-L01..L06`)
 - **Not Reproducible:** `0` *(plus `orWhere` safe in Laravel 13)*
 - **Needs Manual / Staging Validation:** `1` operational track (`3` pending migrations + `523` legacy confidential storage files cutover + B2 / backup provisioning).
+
+---
+
+## 6. Post-Phase-2.10 Reconciliation Update
+
+Phase 2.10 closed the majority of remaining application-level UI, Vite bundling, task workflow, server-side pagination, analytics filter consistency, multi-sheet export, and hygiene findings. Full evidence is recorded in [PHASE_2_10_REMAINING_APPLICATION_FINDINGS_REPORT.md](file:///V:/Projects/docs/PHASE_2_10_REMAINING_APPLICATION_FINDINGS_REPORT.md).
+
+### Reclassified During Phase 2.10
+
+| ID | Prior Status | Phase 2.10 Verified Status | Resolution / Evidence |
+|---|---|---|---|
+| **UI-C01 / PERF-H03** | Open | **RESOLVED** | Removed all 4 `cdn.tailwindcss.com` references (`app`, `guest`, `products/share`, `credit_debit_notes/print`), migrated full ERPSaaS design system tokens (`#091315`, `#D7FF53`, `#F5F6F8`, fonts, breakpoints, `[x-cloak]`) into Tailwind v4 `resources/css/app.css`, wired `@vite(...)`, and moved Chart.js 4.4.4 to `@push('head')` / lazy loader in `dashboard.blade.php` only. |
+| **UI-C03** | Partial | **RESOLVED** | Removed dead `isSearchOpen` modal and `searchModal()` / `executeSearch()` stubs from `layouts/app.blade.php` (`CommandPalette` Livewire component is the single search UI). |
+| **UI-H01, H02, H04, H05, H11** | Open | **RESOLVED** | Added global `Escape` dismissal & `role="dialog"` / `aria-modal="true"` on core overlays (`UI-H01`); added `resources/js/app.js` double-submit guard preserving button payloads on native POST forms (`UI-H02`); fixed low-contrast `text-brand-600` classes across Quotations, Samples, Production, Invoices (`UI-H04`); added Quotations, Samples, Production, Tasks, Vendors, and permission-gated Excel Reports via shared `nav-icon.blade.php` across desktop & mobile drawers (`UI-H05`); removed unused `#4f46e5` `AppServiceProvider` theme variables (`UI-H11`). |
+| **UI-L01..L05** | Open | **RESOLVED** | Removed unused `isSaving` (`organization/settings`), replaced `x-text` with `:value` on transporter `<textarea>`, used composite `:key` in revision comparison (`orders/index`), replaced hardcoded `GST (5%)` label (`customers/show`), and added `!res.ok` error checking + container auto-scroll in `assistant/index`. |
+| **PERF-H01** | Open | **RESOLVED** | Added `->paginate(25)->withQueryString()` (`20` on Production batches & Payment Receipts), server-side `?q=` search filters, full-dataset SQL KPI counts before pagination, and `->links()` across `OrderController`, `InvoiceController`, `ShipmentController`, `ProductController`, `QuotationController`, `SampleController`, `TaskController`, `ProductionController`, `VendorController`, `TransporterController`, `TenantController::team`, plus `limit(250)` + `?q=` on `PipelineController`. |
+| **FUNC-M05** | Open | **RESOLVED** | Added `tasks.update`, `tasks.snooze` (`snooze_until` rescheduling), `tasks.destroy`, priority/snoozed filters, search, RBAC/tenant isolation checks, and corresponding UI modals in `tasks/index.blade.php`. |
+| **FUNC-M08** | Open | **RESOLVED** | Expanded `MasterWorkbookExport` from 4 to 8 tenant-isolated, formula-safe, chunked (`500`) `FromQuery` sheets (`Quotations`, `Shipments`, `Credit Debit Notes`, `Purchase Orders` added) with updated `ExcelController` / `excel/index.blade.php` metrics *(Excel bulk upload importers remain out of scope by ERP single-source-of-truth design)*. |
+| **API-M06** | Open | **RESOLVED** | Aligned `product_id` filtering across `getTopProductsByRevenue`, `getYearlySalesTrend`, `getMonthlySalesTrend`, and `getCollectionsVsOutstanding` (invoice side), and normalized active pipeline funnel `share_pct` to 100% while surfacing `lost_leads_count`, preserving Phase 2.4 locked KPI accounting formulas. |
+| **SEC-M05 / API-L02** | Partial / Open | **PARTIALLY RESOLVED / RESOLVED** | Removed external Tailwind CDN dependency (`SEC-M05` runtime CSP still constrained by Livewire/Alpine inline expressions; tracked cleanly); set bounded `MAIL_TIMEOUT` (`10`s) in `config/mail.php`. |
+| **DB-M04 (`SoftDeletes`)** | Open | **DEFERRED (ANALYZED)** | Explicit impact analysis completed against all 34 tenant tables & 15 `restrictOnDelete()` FKs in `2026_12_05_000001`. Blanket `SoftDeletes` omitted intentionally to prevent ledger/unique-index conflicts and query-scope leaks without product archival requirements. |
+| **API-H07 / API-H09 (Queues)** | Open | **DEFERRED (INFRA GATED)** | `render.yaml` (`QUEUE_CONNECTION=sync`), `Dockerfile`, and `docker-compose.staging.yml` deploy a single web container without a queue worker daemon. Sync compatibility preserved rather than creating dead-letter `jobs` rows. |
+| **UI-H03, H09, H10, H13, UI-M01..M05, PERF-H05** | Open | **DEFERRED** | Cosmetic/structural design-system rewrites (e.g., rewriting all 14 table views to responsive div cards or building Blade component library abstractions) deferred as low-risk visual/frontend architecture backlog. |
+| **DB-L01..L04** | Open | **ACCEPTED (HISTORICAL)** | Already applied on production `saas_erp`; historical migration timestamps and column precision mix kept immutable to prevent migration checksum/history drift. |
+| **SEC-M06 (`MustVerifyEmail`), FUNC-M01, FUNC-M04, API-M03** | Partial / Open | **DEFERRED** | Require product/SMTP verification policy, parser UX design, or breaking REST verb contract changes. |
+
+### Updated Post-Phase-2.10 Summary (`98` Historical Parent Groups + `OPS-STAGING-01`)
+- **Resolved:** `76` parent finding groups *(67 entering Phase 2.10 + `FUNC-M05`, `FUNC-M08`, `API-M06`, `PERF-H01`, `PERF-H03`, `UI-C01`, `UI-C03`, `UI-H01..H05`/`H11` UI hardening cluster, `UI-L01..L05`)*
+- **Partially Resolved:** `5` groups (`SEC-M05` CSP inline script boundary, `SEC-M06` `MustVerifyEmail` SMTP gate, `API-L*` dead `AuthController` stubs, `FUNC-M01` dead parser controller methods, `FUNC-M04` regex task inference)
+- **Open / Deferred (Architecture, Infra, Design Polish, Accepted Historical):** `17` groups (`API-H07`, `API-H09`, `API-M03`, `DB-M04` *(analyzed)*, `DB-M05` *(operational)*, `DB-L01..L04` *(accepted immutable)*, `PERF-H05`, `UI-H03`, `UI-H09..H10`, `UI-H13`, `UI-M01..M05`, `UI-L06`)
+- **Not Reproducible:** `0`
+- **Needs Manual / Staging Validation:** `1` (`OPS-STAGING-01`: `3` pending migrations + `523` confidential public files -> private B2 cutover + automated backups)
+
