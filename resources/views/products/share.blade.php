@@ -10,34 +10,13 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-    <!-- Tailwind CSS CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['"Outfit"', '"Plus Jakarta Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-                        display: ['"Outfit"', 'sans-serif'],
-                        mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
-                    },
-                    colors: {
-                        brand: {
-                            DEFAULT: '#091315',
-                            accent: '#D7FF53',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
+    <!-- Vite Assets (Tailwind v4 & App JS) -->
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
 
     <!-- Alpine.js -->
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
 
     <style>
-        [x-cloak] { display: none !important; }
-        ::selection { background-color: #D7FF53; color: #091315; }
     </style>
 </head>
 <body class="font-sans text-neutral-900 bg-[#F5F6F8] min-h-screen flex flex-col selection:bg-[#D7FF53] selection:text-[#091315]"

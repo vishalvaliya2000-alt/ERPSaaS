@@ -3,7 +3,7 @@
 @section('title', 'Company Profile & Invoice Settings')
 
 @section('content')
-<div class="space-y-6 pb-12" x-data="{ isSaving: false }">
+<div class="space-y-6 pb-12">
     <!-- Header -->
     <div class="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div class="flex items-center gap-4">

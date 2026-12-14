@@ -153,10 +153,14 @@
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
+                            'Accept': 'application/json',
                             'X-CSRF-TOKEN': '{{ csrf_token() }}'
                         },
                         body: JSON.stringify({ query })
                     });
+                    if (!res.ok) {
+                        throw new Error('Request failed with HTTP ' + res.status);
+                    }
                     const data = await res.json();
                     this.messages.push({
                         role: 'assistant',
@@ -169,10 +173,15 @@
                 } catch (e) {
                     this.messages.push({
                         role: 'assistant',
-                        text: 'Sorry, I encountered an issue connecting to the database.'
+                        text: 'Sorry, I encountered an issue processing that query. Please try again.'
                     });
                 } finally {
                     this.isLoading = false;
+                    this.$nextTick(() => {
+                        if (this.$refs.messagesBox) {
+                            this.$refs.messagesBox.scrollTop = this.$refs.messagesBox.scrollHeight;
+                        }
+                    });
                 }
             }
         }

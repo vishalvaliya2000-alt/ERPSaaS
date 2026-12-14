@@ -50,11 +50,8 @@ class AppServiceProvider extends ServiceProvider
 
         View::composer('*', function ($view) {
             $currentTenant = TenantManager::getTenant();
-            $tenantTheme = $currentTenant?->settings['theme'] ?? null;
 
             $view->with([
-                'primaryColor' => $tenantTheme['primary_color'] ?? '#4f46e5',
-                'accentColor' => $tenantTheme['accent_color'] ?? '#6366f1',
                 'currentUser' => Auth::user(),
                 'currentTenant' => $currentTenant,
             ]);

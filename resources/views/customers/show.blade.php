@@ -664,7 +664,7 @@
                                         <span class="font-bold text-xs text-neutral-700 mt-0.5 block truncate">{{ formatINR($quo->subtotal) }}</span>
                                     </div>
                                     <div class="bg-[#F5F6F8] p-2 rounded-xl border border-neutral-200/60">
-                                        <span class="text-[9px] uppercase font-bold text-neutral-400 block">GST (5%)</span>
+                                        <span class="text-[9px] uppercase font-bold text-neutral-400 block">GST ({{ rtrim(rtrim(number_format((float) ($quo->tax_rate ?? 5), 2), '0'), '.') }}%)</span>
                                         <span class="font-bold text-xs text-neutral-500 mt-0.5 block truncate">{{ formatINR($quo->tax_amount) }}</span>
                                     </div>
                                     <div class="bg-[#F5F6F8] p-2 rounded-xl border border-neutral-200/60">

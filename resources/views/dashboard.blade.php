@@ -2,6 +2,10 @@
 
 @section('title', "Today's Actions & Command Center")
 
+@push('head')
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+@endpush
+
 @section('content')
 <div class="space-y-6 pb-16" x-data="executiveCockpitApp(@js($analytics))" x-init="initCharts()">
 
@@ -1301,17 +1305,36 @@
             charts: {},
 
             initCharts() {
+                const renderCharts = () => {
+                    this.renderMonthlySalesChart();
+                    this.renderYearlySalesChart();
+                    this.renderProductQtyChart();
+                    this.renderCashFlowChart();
+                };
+
+                const ensureChartAndRender = () => {
+                    if (typeof window.Chart !== 'undefined') {
+                        this.$nextTick(renderCharts);
+                        return;
+                    }
+                    const existing = document.querySelector('script[data-chartjs]');
+                    if (existing) {
+                        existing.addEventListener('load', () => this.$nextTick(renderCharts), { once: true });
+                        return;
+                    }
+                    const s = document.createElement('script');
+                    s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js';
+                    s.dataset.chartjs = '1';
+                    s.onload = () => this.$nextTick(renderCharts);
+                    document.head.appendChild(s);
+                };
+
                 window.addEventListener('analytics-data-updated', (e) => {
                     if (e.detail && e.detail.analytics) {
                         this.analytics = e.detail.analytics;
                         this.activePeriod = this.analytics.date_range?.period || this.activePeriod;
                         this.selectedFy = this.analytics.date_range?.fy || this.selectedFy;
-                        this.$nextTick(() => {
-                            this.renderMonthlySalesChart();
-                            this.renderYearlySalesChart();
-                            this.renderProductQtyChart();
-                            this.renderCashFlowChart();
-                        });
+                        ensureChartAndRender();
                     }
                 });
                 window.addEventListener('analytics-filter-changed', (e) => {
@@ -1321,12 +1344,7 @@
                     if (e.detail?.product_id) this.selectedProduct = e.detail.product_id;
                     this.fetchFilteredAnalytics();
                 });
-                this.$nextTick(() => {
-                    this.renderMonthlySalesChart();
-                    this.renderYearlySalesChart();
-                    this.renderProductQtyChart();
-                    this.renderCashFlowChart();
-                });
+                ensureChartAndRender();
             },
 
             // Formatting Helpers

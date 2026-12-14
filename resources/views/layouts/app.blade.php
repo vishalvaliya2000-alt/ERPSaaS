@@ -20,59 +20,13 @@
         href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500;600&display=swap"
         rel="stylesheet">
 
-    @php
-    $tenantTheme = $currentTenant?->settings['theme'] ?? null;
-    $primaryColor = $tenantTheme['primary_color'] ?? '#091315';
-    $accentColor = $tenantTheme['accent_color'] ?? '#D7FF53';
-    @endphp
-
-    <!-- Tailwind CSS CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    screens: {
-                        'xs': '420px',
-                    },
-                    fontFamily: {
-                        sans: ['"Outfit"', '"Plus Jakarta Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-                        outfit: ['"Outfit"', 'sans-serif'],
-                        mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
-                    },
-                    colors: {
-                        erpsaa: {
-                            dark: '#091315',
-                            'dark-surface': '#112225',
-                            lime: '#D7FF53',
-                            'lime-hover': '#C8F043',
-                            'lime-faded': '#F3FED4',
-                            canvas: '#F5F6F8',
-                            border: '#E2E6E8',
-                        },
-                        brand: {
-                            DEFAULT: '#091315',
-                            accent: '#D7FF53',
-                            50: '#F3FED4',
-                            500: '#D7FF53',
-                            600: '#C8F043',
-                            900: '#091315',
-                        },
-                        neutral: {
-                            850: '#112225',
-                            950: '#091315',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
+    <!-- Vite Assets (Tailwind v4 & App JS) -->
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
 
     <!-- Livewire Styles (TALL Stack) -->
     @livewireStyles
 
-    <!-- Chart.js CDN -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    @stack('head')
 
     <!-- Global ERPSaaS Date Formatting Helper (Timezone-Safe for HTML Date Inputs) -->
     <script>
@@ -103,133 +57,33 @@
             return `${y}-${m}-${d}`;
         };
     </script>
-
-    <style>
-        :root {
-            --brand-primary: #091315;
-            --brand-accent: #D7FF53;
-        }
-
-        [x-cloak] {
-            display: none !important;
-        }
-
-        /* Safe area insets for iPhones, flip phones, and foldables */
-        .pb-safe {
-            padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
-        }
-        .pt-safe {
-            padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
-        }
-        .touch-scroll {
-            -webkit-overflow-scrolling: touch;
-        }
-
-        ::-webkit-scrollbar {
-            width: 6px;
-            height: 6px;
-        }
-
-        ::-webkit-scrollbar-track {
-            background: transparent;
-        }
-
-        ::-webkit-scrollbar-thumb {
-            background: #cbd5e1;
-            border-radius: 9999px;
-        }
-
-        ::-webkit-scrollbar-thumb:hover {
-            background: #94a3b8;
-        }
-
-        ::selection {
-            background-color: #D7FF53;
-            color: #091315;
-        }
-
-        /* Livewire Navigate Electric Lime Top Progress Bar */
-        [wire\:loading-bar], .livewire-progress-bar {
-            height: 3px !important;
-            background: #D7FF53 !important;
-        }
-
-        @keyframes shimmer {
-            0% {
-                background-position: -200% 0;
-            }
-
-            100% {
-                background-position: 200% 0;
-            }
-        }
-
-        .skeleton-shimmer {
-            background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
-            background-size: 200% 100%;
-            animation: shimmer 1.5s infinite;
-        }
-    </style>
 </head>
 
 <body
     class="h-full bg-[#F5F6F8] flex overflow-hidden font-sans antialiased text-neutral-900 selection:bg-[#D7FF53] selection:text-[#091315]"
-    x-data="globalApp()">
+    x-data="globalApp()"
+    @keydown.escape.window="isMobileMenuOpen = false; isQuickAddOpen = false">
 
 
 
     @php
     $navItems = [
-        [
-            'name' => 'Dashboard',
-            'route' => 'dashboard',
-            'icon' => 'bento'
-        ],
-        [
-            'name' => 'Clients',
-            'route' => 'customers.index',
-            'icon' => 'clients'
-        ],
-        [
-            'name' => 'New Lead /Prospect',
-            'route' => 'pipeline.index',
-            'icon' => 'lead'
-        ],
-        [
-            'name' => 'Sales Orders',
-            'route' => 'orders.index',
-            'icon' => 'orders'
-        ],
-        [
-            'name' => 'Shipments',
-            'route' => 'shipments.index',
-            'icon' => 'shipments'
-        ],
-        [
-            'name' => 'Invoices',
-            'route' => 'invoices.index',
-            'icon' => 'invoices'
-        ],
-        [
-            'name' => 'Credit Notes',
-            'route' => 'credit-debit-notes.index',
-            'icon' => 'credit-notes'
-        ],
-        [
-            'name' => 'Products',
-            'route' => 'products.index',
-            'icon' => 'products'
-        ],
-        [
-            'name' => 'Transports',
-            'route' => 'transporters.index',
-            'icon' => 'transports'
-        ],
-        [
-            'name' => 'Settings',
-            'route' => 'organization.settings',
-            'icon' => 'settings'
-        ],
+        ['name' => 'Dashboard', 'route' => 'dashboard', 'icon' => 'bento'],
+        ['name' => 'Clients', 'route' => 'customers.index', 'icon' => 'clients'],
+        ['name' => 'New Lead /Prospect', 'route' => 'pipeline.index', 'icon' => 'lead'],
+        ['name' => 'Quotations', 'route' => 'quotations.index', 'icon' => 'quotations'],
+        ['name' => 'Samples', 'route' => 'samples.index', 'icon' => 'samples'],
+        ['name' => 'Sales Orders', 'route' => 'orders.index', 'icon' => 'orders'],
+        ['name' => 'Production', 'route' => 'production.index', 'icon' => 'production'],
+        ['name' => 'Shipments', 'route' => 'shipments.index', 'icon' => 'shipments'],
+        ['name' => 'Invoices', 'route' => 'invoices.index', 'icon' => 'invoices'],
+        ['name' => 'Credit Notes', 'route' => 'credit-debit-notes.index', 'icon' => 'credit-notes'],
+        ['name' => 'Products', 'route' => 'products.index', 'icon' => 'products'],
+        ['name' => 'Tasks', 'route' => 'tasks.index', 'icon' => 'tasks'],
+        ['name' => 'Vendors', 'route' => 'vendors.index', 'icon' => 'vendors'],
+        ['name' => 'Transports', 'route' => 'transporters.index', 'icon' => 'transports'],
+        ['name' => 'Excel Reports', 'route' => 'excel.index', 'icon' => 'excel', 'permission' => 'export-excel'],
+        ['name' => 'Settings', 'route' => 'organization.settings', 'icon' => 'settings'],
     ];
     @endphp
 
@@ -267,6 +121,7 @@
         <!-- Navigation Links -->
         <div class="flex-1 py-4 px-3 space-y-1.5 overflow-y-auto overflow-x-hidden">
             @foreach ($navItems as $item)
+            @if (empty($item['permission']) || $currentUser?->can($item['permission']))
             @php
             $baseRoute = str_replace('.index', '', $item['route']);
             $isActive = request()->routeIs($item['route']) || request()->routeIs($baseRoute . '.*');
@@ -277,63 +132,7 @@
                     :class="isSidebarCollapsed ? 'justify-center px-2' : ''">
                     <span
                         class="shrink-0 {{ $isActive ? 'text-[#D7FF53]' : 'text-neutral-500 group-hover:text-neutral-900' }}">
-                        @if($item['icon'] === 'bento')
-                        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor">
-                            <rect x="3" y="3" width="7" height="7" rx="2" />
-                            <rect x="14" y="3" width="7" height="7" rx="2" />
-                            <rect x="3" y="14" width="7" height="7" rx="2" />
-                            <rect x="14" y="14" width="7" height="7" rx="2" />
-                        </svg>
-                        @elseif($item['icon'] === 'clients')
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-                        </svg>
-                        @elseif($item['icon'] === 'lead')
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-                        </svg>
-                        @elseif($item['icon'] === 'orders')
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                        </svg>
-                        @elseif($item['icon'] === 'shipments')
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                d="M9 17a2 2 0 11-4 0 2 2 0 014 0zM19 17a2 2 0 11-4 0 2 2 0 014 0z" />
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                d="M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1m8-1a1 1 0 01-1 1H9m4-1V8a1 1 0 011-1h2.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V16a1 1 0 01-1 1h-1m-6-1a1 1 0 001 1h1M5 17a2 2 0 104 0m-4 0a2 2 0 114 0m6 0a2 2 0 104 0m-4 0a2 2 0 114 0" />
-                        </svg>
-                        @elseif($item['icon'] === 'invoices')
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" />
-                        </svg>
-
-                        @elseif($item['icon'] === 'credit-notes')
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                        </svg>
-
-                        @elseif($item['icon'] === 'products')
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
-                        </svg>
-                        @elseif($item['icon'] === 'transports')
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" />
-                        </svg>
-                        @elseif($item['icon'] === 'settings')
-                        <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                            <path stroke-linecap="round" stroke-linejoin="round"
-                                d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                        </svg>
-                        @endif
+                        @include('layouts.partials.nav-icon', ['icon' => $item['icon']])
                     </span>
                     <span x-show="!isSidebarCollapsed" x-transition.opacity class="truncate">{{ $item['name'] }}</span>
                 </a>
@@ -344,6 +143,7 @@
                     {{ $item['name'] }}
                 </div>
             </div>
+            @endif
             @endforeach
         </div>
 
@@ -410,6 +210,7 @@
                 <!-- Navigation Links -->
                 <div class="flex-1 overflow-y-auto px-4 py-4 space-y-1.5 touch-scroll">
                     @foreach ($navItems as $item)
+                    @if (empty($item['permission']) || $currentUser?->can($item['permission']))
                     @php
                     $baseRoute = str_replace('.index', '', $item['route']);
                     $isActive = request()->routeIs($item['route']) || request()->routeIs($baseRoute . '.*');
@@ -417,28 +218,11 @@
                     <a href="{{ route($item['route']) }}" wire:navigate @click="isMobileMenuOpen = false"
                         class="flex items-center gap-3 px-3.5 py-3 rounded-2xl text-xs font-bold transition-all {{ $isActive ? 'bg-[#091315] text-[#D7FF53] shadow-sm' : 'text-neutral-700 hover:text-neutral-900 hover:bg-[#F5F6F8]' }}">
                         <span class="shrink-0 {{ $isActive ? 'text-[#D7FF53]' : 'text-neutral-500' }}">
-                            @if($item['icon'] === 'bento')
-                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="7" height="7" rx="2" /><rect x="14" y="3" width="7" height="7" rx="2" /><rect x="3" y="14" width="7" height="7" rx="2" /><rect x="14" y="14" width="7" height="7" rx="2" /></svg>
-                            @elseif($item['icon'] === 'clients')
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" d="M7 10a2 2 0 11-4 0 2 2 0 014 0z" /></svg>
-                            @elseif($item['icon'] === 'lead')
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" /></svg>
-                            @elseif($item['icon'] === 'orders')
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
-                            @elseif($item['icon'] === 'shipments')
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 17a2 2 0 11-4 0 2 2 0 014 0zM19 17a2 2 0 11-4 0 2 2 0 014 0z" /><path stroke-linecap="round" stroke-linejoin="round" d="M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1m8-1a1 1 0 01-1 1H9m4-1V8a1 1 0 011-1h2.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V16a1 1 0 01-1 1h-1m-6-1a1 1 0 001 1h1M5 17a2 2 0 104 0m-4 0a2 2 0 114 0m6 0a2 2 0 104 0m-4 0a2 2 0 114 0" /></svg>
-                            @elseif($item['icon'] === 'invoices')
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" /></svg>
-                            @elseif($item['icon'] === 'products')
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
-                            @elseif($item['icon'] === 'transports')
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4" /></svg>
-                            @elseif($item['icon'] === 'settings')
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
-                            @endif
+                            @include('layouts.partials.nav-icon', ['icon' => $item['icon']])
                         </span>
                         <span>{{ $item['name'] }}</span>
                     </a>
+                    @endif
                     @endforeach
                 </div>
 
@@ -794,6 +578,7 @@
     <!-- Universal Quick Add Modal -->
     <template x-teleport="body">
         <div x-show="isQuickAddOpen" x-cloak
+            role="dialog" aria-modal="true" aria-labelledby="quick-add-modal-title"
             class="fixed inset-0 z-[100] bg-black/60 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
             <div @click.outside="isQuickAddOpen = false"
                 class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-neutral-200/80 w-full max-w-lg overflow-hidden max-h-[92vh] flex flex-col text-xs"
@@ -801,10 +586,10 @@
                 @set-quick-add-tab.window="tab = $event.detail">
                 <div class="p-4 sm:p-5 bg-[#091315] text-white flex items-center justify-between shrink-0">
                     <div>
-                        <h3 class="font-bold text-sm tracking-wide font-display">Quick Add Record</h3>
+                        <h3 id="quick-add-modal-title" class="font-bold text-sm tracking-wide font-display">Quick Add Record</h3>
                         <p class="text-[11px] text-[#D7FF53]/90 font-mono">Add once — system connects, tracks, and reminds you.</p>
                     </div>
-                    <button @click="isQuickAddOpen = false"
+                    <button type="button" @click="isQuickAddOpen = false" aria-label="Close quick add dialog"
                         class="text-neutral-400 hover:text-white cursor-pointer text-base">✕</button>
                 </div>
 
@@ -945,61 +730,6 @@
         </div>
     </template>
 
-    <!-- Global Search Modal (⌘K) -->
-    <template x-teleport="body">
-        <div x-show="isSearchOpen" x-cloak
-            class="fixed inset-0 z-[100] bg-black/60 backdrop-blur-md flex items-start justify-center pt-4 sm:pt-16 p-2 sm:p-4">
-            <div @click.outside="isSearchOpen = false"
-                class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-neutral-200/80 w-full max-w-xl overflow-hidden max-h-[85vh] flex flex-col"
-                x-data="searchModal()">
-                <div class="p-3.5 sm:p-4 border-b border-neutral-200/80 flex items-center gap-2.5 sm:gap-3 shrink-0">
-                    <svg class="w-5 h-5 text-neutral-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                            d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                    </svg>
-                    <input type="text"
-                        placeholder="Search Customers, Orders, LRs, Invoices..."
-                        x-model="query" @input.debounce.200ms="doSearch()"
-                        class="flex-1 text-xs sm:text-sm outline-hidden font-medium text-neutral-900 placeholder:text-neutral-400 bg-transparent"
-                        x-ref="searchInput">
-                    <button @click="isSearchOpen = false"
-                        class="text-neutral-400 hover:text-neutral-700 text-xs cursor-pointer p-1">✕</button>
-                </div>
-
-                <div class="overflow-y-auto p-2 divide-y divide-neutral-100 flex-1">
-                    <template x-if="results.length > 0">
-                        <div>
-                            <template x-for="item in results" :key="item.title">
-                                <a :href="item.url"
-                                    class="flex items-center justify-between p-3 rounded-2xl hover:bg-[#F5F6F8] transition-colors">
-                                    <div>
-                                        <div class="flex items-center gap-2">
-                                            <span class="font-bold text-xs text-neutral-900" x-text="item.title"></span>
-                                            <span
-                                                class="text-[9px] font-bold px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-600 uppercase"
-                                                x-text="item.tag"></span>
-                                        </div>
-                                        <p class="text-[11px] text-neutral-500" x-text="item.subtitle"></p>
-                                    </div>
-                                    <span class="text-neutral-400 text-xs">→</span>
-                                </a>
-                            </template>
-                        </div>
-                    </template>
-                    <template x-if="results.length === 0 && query.length >= 2">
-                        <p class="p-6 text-center text-xs text-neutral-400">No matching records found.</p>
-                    </template>
-                    <template x-if="query.length < 2">
-                        <p class="p-6 text-center text-xs text-neutral-400">Type at least 2 characters to search across
-                            customers, orders, LRs, and invoices.</p>
-                    </template>
-                </div>
-            </div>
-        </div>
-    </template>
-
-
-
     <!-- Global App State -->
     <script>
         function globalApp() {
@@ -1017,27 +747,7 @@
                     this.isMobileMenuOpen = false;
                 },
                 isQuickAddOpen: false,
-                isSearchOpen: false,
                 isCommandPaletteOpen: false,
-                commandQuery: '',
-                searchResults: [],
-                isSearching: false,
-                async executeSearch() {
-                    if (this.commandQuery.length < 2) {
-                        this.searchResults = [];
-                        return;
-                    }
-                    this.isSearching = true;
-                    try {
-                        const res = await fetch(`{{ route('search') }}?q=${encodeURIComponent(this.commandQuery)}`);
-                        const data = await res.json();
-                        this.searchResults = data.results || [];
-                    } catch (err) {
-                        console.error('Search error:', err);
-                    } finally {
-                        this.isSearching = false;
-                    }
-                },
                 init() {
                     window.addEventListener('keydown', (e) => {
                         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -1051,22 +761,6 @@
                             this.isMobileMenuOpen = false;
                         }
                     });
-                }
-            }
-        }
-
-        function searchModal() {
-            return {
-                query: '',
-                results: [],
-                async doSearch() {
-                    if (this.query.length < 2) {
-                        this.results = [];
-                        return;
-                    }
-                    const res = await fetch(`{{ route('search') }}?q=${encodeURIComponent(this.query)}`);
-                    const data = await res.json();
-                    this.results = data.results || [];
                 }
             }
         }
@@ -1425,6 +1119,8 @@
         @open-live-tracking.window="open($event.detail.shipmentId, $event.detail.lrNumber, $event.detail.transporter)">
         <template x-teleport="body">
             <div x-show="isOpen" x-cloak
+                role="dialog" aria-modal="true" aria-label="Live transporter consignment tracking"
+                @keydown.escape.window="isOpen = false"
                 class="fixed inset-0 z-[99990] bg-black/60 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
                 <div @click.outside="isOpen = false" x-show="isOpen"
                     x-transition:enter="transition ease-out duration-300 transform"
