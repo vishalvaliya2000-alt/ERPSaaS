@@ -19,7 +19,8 @@ class MigrateStorageToB2 extends Command
     protected $signature = 'storage:migrate-to-b2
                             {--target-disk= : Destination storage disk (local, b2, or s3; defaults to configured FILESYSTEM_DISK)}
                             {--dry-run : Preview files that would be migrated without writing or deleting}
-                            {--cleanup : Two-phase cleanup: remove verified source copies only after 100% checksum verification passes}';
+                            {--cleanup : Two-phase cleanup: remove verified source copies only after 100% checksum verification passes}
+                            {--check-connection : Verify target disk credentials and list access cleanly without scanning or writing files}';
 
     /**
      * The console command description.
@@ -39,6 +40,7 @@ class MigrateStorageToB2 extends Command
 
         $isDryRun = (bool) $this->option('dry-run');
         $cleanup = (bool) $this->option('cleanup');
+        $checkConnection = (bool) $this->option('check-connection');
         $targetDisk = $this->resolveTargetDisk();
 
         if (! in_array($targetDisk, self::ALLOWED_TARGET_DISKS, true)) {
@@ -62,6 +64,20 @@ class MigrateStorageToB2 extends Command
                 $this->line('  B2_APPLICATION_KEY=<your-b2-application-key>');
                 $this->line('  B2_BUCKET=<your-b2-bucket-name>');
                 $this->line('  B2_ENDPOINT=<your-b2-endpoint, e.g. https://s3.us-west-004.backblazeb2.com>');
+
+                return self::FAILURE;
+            }
+        }
+
+        if ($checkConnection) {
+            try {
+                $rootEntries = Storage::disk($targetDisk)->files();
+                $configuredVisibility = (string) config("filesystems.disks.{$targetDisk}.visibility", 'private');
+                $this->info("✓ Connection verified for [{$targetDisk}] (visibility={$configuredVisibility}, root_objects=".count($rootEntries).').');
+
+                return self::SUCCESS;
+            } catch (\Throwable $e) {
+                $this->error("Connection check failed for [{$targetDisk}]: ".$e->getMessage());
 
                 return self::FAILURE;
             }
@@ -219,9 +235,8 @@ class MigrateStorageToB2 extends Command
                     continue;
                 }
 
-                $visibility = ($this->isCloudDisk($targetDisk) && str_starts_with($relativePath, 'logos/'))
-                    ? 'public'
-                    : 'private';
+                // Private bucket visibility enforced uniformly; logos serve securely via GET /tenants/{tenant}/logo
+                $visibility = 'private';
 
                 $stream = Storage::disk($primarySourceDisk)->readStream($relativePath);
                 if (! is_resource($stream)) {
