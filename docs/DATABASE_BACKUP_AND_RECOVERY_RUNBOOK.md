@@ -129,3 +129,18 @@ Executed on an isolated local MySQL clone (`saas_erp_staging_synthetic` -> `saas
 - **Measured Restore Duration (Observed RTO at Rehearsal Scale):** `14.90 s` (`14,898 ms`) total for gunzip + isolated schema recreation (`30` migrations) + `523`-file private storage restoration. *(Note: Production RTO under real cloud network egress + encrypted `age` decrypt at larger row/storage volume will exceed local disk times and must be benchmarked on staging once provisioned.)*
 - **Achieved RPO:** Manual pre-cutover snapshot (`RPO = 0` at snapshot boundary). Ongoing scheduled `<= 24h` daily RPO / `<= 15m` PITR **remains NOT active** until off-site private B2 backup bucket, encryption public key, and scheduled cron/managed PITR are provisioned in staging/production infrastructure.
 - **Post-Restore Verification:** Matched pre-backup `migrations` count (`30`), `purchase_orders` row count (`2`) and sum (`3150.00`), private object count (`523`), and PDF SHA-256 digest (`sha_match=YES`).
+
+---
+
+## 7. Operational Script Templates & Readiness Classification (Phase 2.11)
+
+Runnable, secret-free Linux backup and verification script templates are stored under [ops/backups/backup-database.sh](file:///V:/Projects/ops/backups/backup-database.sh) and [ops/backups/verify-restore-drill.sh](file:///V:/Projects/ops/backups/verify-restore-drill.sh):
+
+| Capability | Status | Evidence / Blocker |
+|---|---|---|
+| **Consistent Snapshot + Gzip Compression** | **Implemented / Tested Locally** | `mysqldump --single-transaction --routines --triggers --hex-blob --set-gtid-purged=OFF \| gzip -9` validated in Phase 2.9 (`11.46 s` archive, `14.90 s` isolated restore). |
+| **At-Rest Encryption (`age`) & SHA-256 Manifest** | **Implemented (Script Template Ready)** | `ops/backups/backup-database.sh` encrypts with operator public `BACKUP_AGE_PUBLIC_KEY` only; **Blocked externally** on host `age` installation & offline private key generation. |
+| **Off-Site Private B2 Backup Bucket (`allPrivate`)** | **Configured via Template / Blocked Externally** | `BACKUP_REMOTE_URI` upload hook prepared; **Blocked externally** until dedicated immutable B2 backup bucket & write-only IAM credentials exist. |
+| **Automated Daily Cron (`02:00 IST`) / PITR (`<= 15m`)** | **Documented / Not Scheduled** | Cron schedule & PITR documented; **Blocked** intentionally until operator provisions staging/production backup infrastructure. |
+| **Failure Webhook Alerting** | **Implemented (Hook Ready)** | `BACKUP_ALERT_WEBHOOK_URL` exit-trap webhook in `ops/backups/backup-database.sh`; **Blocked externally** pending monitoring webhook URL. |
+| **30/60-Min RTO Verified on Real Dataset** | **Tested Locally on Small Scale / Unverified on Cloud Prod Scale** | Measured `14.90 s` locally; real cloud DB dump download & `age` decrypt timing requires external production clone drill. |
