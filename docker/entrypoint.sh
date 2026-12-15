@@ -27,14 +27,48 @@ export CACHE_STORE=${CACHE_STORE:-file}
 export QUEUE_CONNECTION=${QUEUE_CONNECTION:-sync}
 export LOG_CHANNEL=${LOG_CHANNEL:-stderr}
 
+# Helper to safely upsert an environment variable into /var/www/html/.env without logging secrets
+upsert_env() {
+    local key="$1"
+    local val="$2"
+    local file="/var/www/html/.env"
+    if [ -z "$key" ]; then
+        return 0
+    fi
+    local escaped
+    escaped=$(printf '%s' "$val" | sed 's/[\\|&]/\\&/g')
+    if grep -q "^${key}=" "$file" 2>/dev/null; then
+        sed -i "s|^${key}=.*|${key}=${escaped}|g" "$file"
+    else
+        printf '%s=%s\n' "$key" "$val" >> "$file"
+    fi
+}
+
 # Ensure key configuration exists in .env
-grep -q "^APP_NAME=" /var/www/html/.env && sed -i "s|^APP_NAME=.*|APP_NAME=\"${APP_NAME}\"|g" /var/www/html/.env || echo "APP_NAME=\"${APP_NAME}\"" >> /var/www/html/.env
-grep -q "^APP_ENV=" /var/www/html/.env && sed -i "s|^APP_ENV=.*|APP_ENV=${APP_ENV}|g" /var/www/html/.env || echo "APP_ENV=${APP_ENV}" >> /var/www/html/.env
-grep -q "^APP_DEBUG=" /var/www/html/.env && sed -i "s|^APP_DEBUG=.*|APP_DEBUG=${APP_DEBUG}|g" /var/www/html/.env || echo "APP_DEBUG=${APP_DEBUG}" >> /var/www/html/.env
-grep -q "^SESSION_DRIVER=" /var/www/html/.env && sed -i "s|^SESSION_DRIVER=.*|SESSION_DRIVER=${SESSION_DRIVER}|g" /var/www/html/.env || echo "SESSION_DRIVER=${SESSION_DRIVER}" >> /var/www/html/.env
-grep -q "^CACHE_STORE=" /var/www/html/.env && sed -i "s|^CACHE_STORE=.*|CACHE_STORE=${CACHE_STORE}|g" /var/www/html/.env || echo "CACHE_STORE=${CACHE_STORE}" >> /var/www/html/.env
-grep -q "^QUEUE_CONNECTION=" /var/www/html/.env && sed -i "s|^QUEUE_CONNECTION=.*|QUEUE_CONNECTION=${QUEUE_CONNECTION}|g" /var/www/html/.env || echo "QUEUE_CONNECTION=${QUEUE_CONNECTION}" >> /var/www/html/.env
-grep -q "^LOG_CHANNEL=" /var/www/html/.env && sed -i "s|^LOG_CHANNEL=.*|LOG_CHANNEL=${LOG_CHANNEL}|g" /var/www/html/.env || echo "LOG_CHANNEL=${LOG_CHANNEL}" >> /var/www/html/.env
+upsert_env APP_NAME "\"${APP_NAME}\""
+upsert_env APP_ENV "${APP_ENV}"
+upsert_env APP_DEBUG "${APP_DEBUG}"
+upsert_env SESSION_DRIVER "${SESSION_DRIVER}"
+upsert_env CACHE_STORE "${CACHE_STORE}"
+upsert_env QUEUE_CONNECTION "${QUEUE_CONNECTION}"
+upsert_env LOG_CHANNEL "${LOG_CHANNEL}"
+
+[ -n "${APP_URL:-}" ] && upsert_env APP_URL "${APP_URL}"
+[ -n "${FORCE_HTTPS:-}" ] && upsert_env FORCE_HTTPS "${FORCE_HTTPS}"
+[ -n "${TRUSTED_PROXIES:-}" ] && upsert_env TRUSTED_PROXIES "${TRUSTED_PROXIES}"
+[ -n "${LOG_LEVEL:-}" ] && upsert_env LOG_LEVEL "${LOG_LEVEL}"
+[ -n "${SESSION_ENCRYPT:-}" ] && upsert_env SESSION_ENCRYPT "${SESSION_ENCRYPT}"
+[ -n "${SESSION_SECURE_COOKIE:-}" ] && upsert_env SESSION_SECURE_COOKIE "${SESSION_SECURE_COOKIE}"
+[ -n "${SESSION_HTTP_ONLY:-}" ] && upsert_env SESSION_HTTP_ONLY "${SESSION_HTTP_ONLY}"
+[ -n "${SESSION_SAME_SITE:-}" ] && upsert_env SESSION_SAME_SITE "${SESSION_SAME_SITE}"
+[ -n "${FILESYSTEM_DISK:-}" ] && upsert_env FILESYSTEM_DISK "${FILESYSTEM_DISK}"
+[ -n "${FILESYSTEM_LEGACY_PUBLIC_FALLBACK:-}" ] && upsert_env FILESYSTEM_LEGACY_PUBLIC_FALLBACK "${FILESYSTEM_LEGACY_PUBLIC_FALLBACK}"
+[ -n "${B2_APPLICATION_KEY_ID:-}" ] && upsert_env B2_APPLICATION_KEY_ID "${B2_APPLICATION_KEY_ID}"
+[ -n "${B2_APPLICATION_KEY:-}" ] && upsert_env B2_APPLICATION_KEY "${B2_APPLICATION_KEY}"
+[ -n "${B2_REGION:-}" ] && upsert_env B2_REGION "${B2_REGION}"
+[ -n "${B2_BUCKET:-}" ] && upsert_env B2_BUCKET "${B2_BUCKET}"
+[ -n "${B2_ENDPOINT:-}" ] && upsert_env B2_ENDPOINT "${B2_ENDPOINT}"
+[ -n "${B2_USE_PATH_STYLE_ENDPOINT:-}" ] && upsert_env B2_USE_PATH_STYLE_ENDPOINT "${B2_USE_PATH_STYLE_ENDPOINT}"
 
 # 3. Application Key (APP_KEY)
 if [ -n "$APP_KEY" ]; then
@@ -121,9 +155,13 @@ else
     php artisan storage:link --force || true
 fi
 
-# 7. Database migrations & seeding
-echo "Running database migrations..."
-php artisan migrate --force
+# 7. Database migrations & seeding (respect explicit RUN_DB_MIGRATIONS=false gate on staging/clone inspection)
+if [ "${RUN_DB_MIGRATIONS:-true}" = "true" ]; then
+    echo "Running database migrations..."
+    php artisan migrate --force
+else
+    echo "Database migrations skipped (RUN_DB_MIGRATIONS=${RUN_DB_MIGRATIONS})."
+fi
 
 if [ "${RUN_DB_SEED:-false}" = "true" ]; then
     echo "Running database seeders (RUN_DB_SEED=true)..."

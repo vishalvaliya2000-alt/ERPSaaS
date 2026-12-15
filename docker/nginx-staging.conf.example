@@ -1,0 +1,43 @@
+# Reference Nginx TLS + HTTP Basic Auth Reverse Proxy for Vertix ERP Staging
+# Copy to /etc/nginx/sites-available/vertix-staging.conf on the staging host and provision TLS certs + /etc/nginx/.htpasswd_vertix_staging.
+# Never expose raw Docker loopback port 127.0.0.1:8088 directly to the public internet.
+
+server {
+    listen 80;
+    server_name staging.example.invalid;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    server_name staging.example.invalid;
+
+    ssl_certificate     /etc/letsencrypt/live/staging.example.invalid/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/staging.example.invalid/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers on;
+
+    client_max_body_size 30m;
+
+    # Protect staging UI and routes with HTTP Basic Auth (exempt /up health check if required by uptime probe)
+    location = /up {
+        proxy_pass http://127.0.0.1:8088;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Port 443;
+    }
+
+    location / {
+        auth_basic "Vertix ERP Staging — Authorized Operators Only";
+        auth_basic_user_file /etc/nginx/.htpasswd_vertix_staging;
+
+        proxy_pass http://127.0.0.1:8088;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header X-Forwarded-Port 443;
+    }
+}

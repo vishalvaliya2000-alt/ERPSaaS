@@ -34,11 +34,11 @@ services:
       DB_CONNECTION: mysql
       DB_HOST: mysql-staging
       DB_PORT: "3306"
-      RUN_DB_MIGRATIONS: "false"
+      RUN_DB_MIGRATIONS: "${RUN_DB_MIGRATIONS:-false}"
       RUN_DB_SEED: "false"
       FILESYSTEM_LEGACY_PUBLIC_FALLBACK: "false"
     ports:
-      # Bind loopback only; terminate TLS & basic/SSO auth on the staging reverse proxy
+      # Bind loopback only; terminate TLS & Basic/SSO auth via docker/nginx-staging.conf.example
       - "127.0.0.1:8088:80"
     volumes:
       - staging_storage_private:/var/www/html/storage/app/private

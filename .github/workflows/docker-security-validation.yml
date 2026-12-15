@@ -280,8 +280,13 @@ jobs:
 
           docker run -d --name vertix-ci-conf \
             -p 127.0.0.1:18081:80 \
-            -e APP_ENV=local \
+            -e APP_ENV=staging \
             -e APP_DEBUG=false \
+            -e FORCE_HTTPS=true \
+            -e SESSION_SECURE_COOKIE=true \
+            -e SESSION_ENCRYPT=true \
+            -e FILESYSTEM_LEGACY_PUBLIC_FALLBACK=false \
+            -e RUN_DB_MIGRATIONS=false \
             -e APP_KEY="base64:$(openssl rand -base64 32)" \
             -e DB_CONNECTION=sqlite \
             -e DB_DATABASE=/var/www/html/database/database.sqlite \
@@ -306,6 +311,9 @@ jobs:
           test "${CODE_UP}" = "200"
           test "${CODE_DOC}" = "403" -o "${CODE_DOC}" = "404"
           test "${CODE_LR}" = "403" -o "${CODE_LR}" = "404"
+          docker logs vertix-ci-conf 2>&1 | grep -q "Database migrations skipped"
+          docker exec vertix-ci-conf grep -q "^SESSION_ENCRYPT=true$" /var/www/html/.env
+          docker exec vertix-ci-conf grep -q "^FILESYSTEM_LEGACY_PUBLIC_FALLBACK=false$" /var/www/html/.env
           if printf '%s' "${BODY_DOC}" | grep -q "SYNTHETIC_INV"; then
             echo "SECURITY_FAIL: confidential invoice content returned over HTTP" >&2
             exit 1
