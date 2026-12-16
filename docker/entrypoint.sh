@@ -71,9 +71,9 @@ upsert_env LOG_CHANNEL "${LOG_CHANNEL}"
 [ -n "${B2_USE_PATH_STYLE_ENDPOINT:-}" ] && upsert_env B2_USE_PATH_STYLE_ENDPOINT "${B2_USE_PATH_STYLE_ENDPOINT}"
 
 # 3. Application Key (APP_KEY)
-if [ -n "$APP_KEY" ]; then
+if [ -n "${APP_KEY:-}" ]; then
     echo "Configuring APP_KEY from environment..."
-    grep -q "^APP_KEY=" /var/www/html/.env && sed -i "s|^APP_KEY=.*|APP_KEY=${APP_KEY}|g" /var/www/html/.env || echo "APP_KEY=${APP_KEY}" >> /var/www/html/.env
+    upsert_env APP_KEY "${APP_KEY}"
 else
     if ! grep -q "^APP_KEY=base64:" /var/www/html/.env 2>/dev/null; then
         echo "Generating new APP_KEY..."
@@ -96,13 +96,13 @@ if [ -z "$DB_DATABASE" ] || [ "$DB_DATABASE" = "sys" ] || [ "$DB_DATABASE" = "my
 fi
 
 echo "Configuring database connection from environment..."
-grep -q "^DB_CONNECTION=" /var/www/html/.env && sed -i "s|^DB_CONNECTION=.*|DB_CONNECTION=${DB_CONNECTION}|g" /var/www/html/.env || echo "DB_CONNECTION=${DB_CONNECTION}" >> /var/www/html/.env
-[ -n "$DB_HOST" ] && { grep -q "^DB_HOST=" /var/www/html/.env && sed -i "s|^DB_HOST=.*|DB_HOST=${DB_HOST}|g" /var/www/html/.env || echo "DB_HOST=${DB_HOST}" >> /var/www/html/.env; }
-[ -n "$DB_PORT" ] && { grep -q "^DB_PORT=" /var/www/html/.env && sed -i "s|^DB_PORT=.*|DB_PORT=${DB_PORT}|g" /var/www/html/.env || echo "DB_PORT=${DB_PORT}" >> /var/www/html/.env; }
-[ -n "$DB_DATABASE" ] && { grep -q "^DB_DATABASE=" /var/www/html/.env && sed -i "s|^DB_DATABASE=.*|DB_DATABASE=${DB_DATABASE}|g" /var/www/html/.env || echo "DB_DATABASE=${DB_DATABASE}" >> /var/www/html/.env; }
-[ -n "$DB_USERNAME" ] && { grep -q "^DB_USERNAME=" /var/www/html/.env && sed -i "s|^DB_USERNAME=.*|DB_USERNAME=${DB_USERNAME}|g" /var/www/html/.env || echo "DB_USERNAME=${DB_USERNAME}" >> /var/www/html/.env; }
-[ -n "$DB_PASSWORD" ] && { grep -q "^DB_PASSWORD=" /var/www/html/.env && sed -i "s|^DB_PASSWORD=.*|DB_PASSWORD=${DB_PASSWORD}|g" /var/www/html/.env || echo "DB_PASSWORD=${DB_PASSWORD}" >> /var/www/html/.env; }
-[ -n "$MYSQL_ATTR_SSL_CA" ] && { grep -q "^MYSQL_ATTR_SSL_CA=" /var/www/html/.env && sed -i "s|^MYSQL_ATTR_SSL_CA=.*|MYSQL_ATTR_SSL_CA=${MYSQL_ATTR_SSL_CA}|g" /var/www/html/.env || echo "MYSQL_ATTR_SSL_CA=${MYSQL_ATTR_SSL_CA}" >> /var/www/html/.env; }
+upsert_env DB_CONNECTION "${DB_CONNECTION}"
+[ -n "${DB_HOST:-}" ] && upsert_env DB_HOST "${DB_HOST}"
+[ -n "${DB_PORT:-}" ] && upsert_env DB_PORT "${DB_PORT}"
+[ -n "${DB_DATABASE:-}" ] && upsert_env DB_DATABASE "${DB_DATABASE}"
+[ -n "${DB_USERNAME:-}" ] && upsert_env DB_USERNAME "${DB_USERNAME}"
+[ -n "${DB_PASSWORD:-}" ] && upsert_env DB_PASSWORD "${DB_PASSWORD}"
+[ -n "${MYSQL_ATTR_SSL_CA:-}" ] && upsert_env MYSQL_ATTR_SSL_CA "${MYSQL_ATTR_SSL_CA}"
 
 # 5. Storage & database permissions
 mkdir -p /var/www/html/storage/framework/{sessions,views,cache,data} /var/www/html/storage/logs /var/www/html/storage/app/public /var/www/html/storage/app/private /var/www/html/database

@@ -11,6 +11,7 @@ server {
 server {
     listen 443 ssl http2;
     server_name staging.example.invalid;
+    server_tokens off;
 
     ssl_certificate     /etc/letsencrypt/live/staging.example.invalid/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/staging.example.invalid/privkey.pem;
@@ -18,6 +19,16 @@ server {
     ssl_prefer_server_ciphers on;
 
     client_max_body_size 30m;
+
+    add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+
+    # Defense-in-depth block against direct static requests to legacy private storage paths
+    location ~* ^/storage/(documents|shipments_lr|private)/ {
+        return 403;
+    }
 
     # Protect staging UI and routes with HTTP Basic Auth (exempt /up health check if required by uptime probe)
     location = /up {
