@@ -40,6 +40,9 @@ jobs:
       - name: Lint all GitHub Actions workflows
         run: actionlint -verbose .github/workflows/*.yml
 
+      - name: Verify shell script syntax across Docker and ops templates
+        run: bash -n docker/entrypoint.sh ops/backups/backup-database.sh ops/backups/verify-restore-drill.sh ops/staging/smoke-test.sh
+
   docker-security-validation:
     name: Linux Docker Build Context, Image & Entrypoint Security
     needs: workflow-lint
@@ -158,10 +161,10 @@ jobs:
             test -x /var/www/html/docker/entrypoint.sh
           '
 
-          # 4. Validate reproducible staging Compose blueprint syntax & env contract
+          # 4. Validate reproducible staging Compose blueprint syntax & self-contained env contract
           CTX_DIR="${{ steps.prep_ctx.outputs.ctx_dir }}"
           cp "${CTX_DIR}/.env.staging.example" "${CTX_DIR}/.env.staging"
-          DB_PASSWORD=ci-staging-dummy MYSQL_ROOT_PASSWORD=ci-root-dummy docker compose -f "${CTX_DIR}/docker-compose.staging.yml" config >/dev/null
+          docker compose --env-file "${CTX_DIR}/.env.staging" -f "${CTX_DIR}/docker-compose.staging.yml" config >/dev/null
           rm -f "${CTX_DIR}/.env.staging"
           echo "PASS: Build context exclusion, stage contents, Compose staging config, and runtime permissions verified."
 
@@ -532,3 +535,6 @@ jobs:
 
       - name: Run full Pest suite on isolated MySQL test database
         run: php artisan test
+
+      - name: Verify erp:migration-preflight read-only JSON output on MySQL 8.4 test schema
+        run: php artisan erp:migration-preflight --env=testing --json --fail-on-unowned-notifications
