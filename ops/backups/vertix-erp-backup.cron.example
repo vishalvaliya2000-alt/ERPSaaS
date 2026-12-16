@@ -1,0 +1,11 @@
+# Automated Off-Site Encrypted MySQL / TiDB Backup Schedule Template (Vertix ERP)
+# Copy to /etc/cron.d/vertix-erp-backup after replacing all placeholder values and provisioning:
+#   1) A dedicated read-only / LOCK TABLES MySQL/TiDB backup user
+#   2) An offline-held age X25519 keypair (only the PUBLIC recipient key belongs on the backup host)
+#   3) Dedicated off-site B2 bucket & credentials via /etc/vertix-erp/backup.env (chmod 600 root:root)
+
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Daily full consistent encrypted snapshot at 02:15 UTC (RPO <= 24h)
+15 2 * * * root set -a && . /etc/vertix-erp/backup.env && set +a && /opt/vertix-erp/ops/backups/backup-database.sh >> /var/log/vertix-erp-backup.log 2>&1

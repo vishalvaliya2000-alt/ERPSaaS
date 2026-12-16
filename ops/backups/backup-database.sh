@@ -11,11 +11,23 @@ set -euo pipefail
 : "${BACKUP_AGE_PUBLIC_KEY:?Set age X25519 public key (never store private decryption key on server)}"
 
 BACKUP_BASE="${BACKUP_BASE:-/var/backups/vertix-erp/db}"
+BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-7}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 BACKUP_DIR="${BACKUP_BASE}/${STAMP}"
 DUMP_GZ="${BACKUP_DIR}/${DB_DATABASE}_${STAMP}.sql.gz"
 ENCRYPTED_FILE="${DUMP_GZ}.age"
 MANIFEST="${BACKUP_DIR}/backup.sha256"
+
+mkdir -p "${BACKUP_BASE}"
+chmod 700 "${BACKUP_BASE}"
+
+if command -v flock >/dev/null 2>&1; then
+    exec 9>"${BACKUP_BASE}/.backup.lock"
+    if ! flock -n 9; then
+        echo "Another backup run holds ${BACKUP_BASE}/.backup.lock; aborting." >&2
+        exit 1
+    fi
+fi
 
 MY_CNF="$(mktemp)"
 chmod 600 "${MY_CNF}"
@@ -68,6 +80,11 @@ if [[ -n "${BACKUP_REMOTE_URI:-}" ]]; then
     echo "Syncing encrypted backup artifact to configured remote store..."
     aws s3 cp "${ENCRYPTED_FILE}" "${BACKUP_REMOTE_URI}/db/${STAMP}/" --only-show-errors
     aws s3 cp "${MANIFEST}" "${BACKUP_REMOTE_URI}/db/${STAMP}/" --only-show-errors
+fi
+
+if [[ "${BACKUP_RETENTION_DAYS}" =~ ^[0-9]+$ ]] && [[ "${BACKUP_RETENTION_DAYS}" -gt 0 ]]; then
+    find "${BACKUP_BASE}" -mindepth 1 -maxdepth 1 -type d -name '20??????T??????Z' \
+        ! -name "${STAMP}" -mtime +"${BACKUP_RETENTION_DAYS}" -exec rm -rf {} +
 fi
 
 echo "Backup completed cleanly: ${ENCRYPTED_FILE}"
