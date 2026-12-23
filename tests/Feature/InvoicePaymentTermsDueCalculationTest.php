@@ -67,7 +67,7 @@ test('invoices.index view receives customersMap with payment_terms_days and cust
 
     $map = $response->viewData('customersMap');
     expect($map)->toBeArray();
-    expect($map[$this->customer15Days->id]['payment_terms_days'])->toBe(15);
+    expect($map[$this->customer15Days->public_id]['payment_terms_days'])->toBe(15);
 });
 
 test('storing invoice uses customer payment terms days when due_date is empty', function () {
@@ -150,7 +150,7 @@ test('storing invoice 100% settled by advance aligns due date with invoice date 
 });
 
 test('customer credit days can be updated via profile update and reflected in invoices customersMap', function () {
-    $response = $this->actingAs($this->user)->post(route('customers.update', $this->customer15Days->id), [
+    $response = $this->actingAs($this->user)->post(route('customers.update', $this->customer15Days), [
         'company_name' => $this->customer15Days->company_name,
         'payment_terms_days' => 45,
     ]);
@@ -161,7 +161,7 @@ test('customer credit days can be updated via profile update and reflected in in
 
     $indexResponse = $this->actingAs($this->user)->get(route('invoices.index'));
     $map = $indexResponse->viewData('customersMap');
-    expect($map[$this->customer15Days->id]['payment_terms_days'])->toBe(45);
+    expect($map[$this->customer15Days->public_id]['payment_terms_days'])->toBe(45);
 });
 
 test('updating invoice recalculates due date based on updated invoice date and credit terms', function () {
@@ -186,7 +186,15 @@ test('updating invoice recalculates due date based on updated invoice date and c
     $newInvDate = '2026-10-20';
     $newDueDate = '2026-11-04';
 
-    $response = $this->actingAs($this->user)->post("/invoices/{$invoice->id}/update", [
+    $this->actingAs($this->user)->post("/invoices/{$invoice->id}/update", [
+        'invoice_number' => $invoice->invoice_number,
+        'invoice_date' => $newInvDate,
+        'due_date' => $newDueDate,
+        'material_subtotal' => 20000,
+        'gst_rate' => 5,
+    ])->assertNotFound();
+
+    $response = $this->actingAs($this->user)->post(route('invoices.update', $invoice), [
         'invoice_number' => $invoice->invoice_number,
         'invoice_date' => $newInvDate,
         'due_date' => $newDueDate,

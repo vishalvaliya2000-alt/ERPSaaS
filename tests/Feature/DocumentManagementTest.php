@@ -3,9 +3,6 @@
 use App\Models\BusinessDocument;
 use App\Models\Customer;
 use App\Models\DocumentVersion;
-use App\Models\Invoice;
-use App\Models\SalesOrder;
-use App\Models\CommercialShipment;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\TenantManager;
@@ -32,6 +29,7 @@ beforeEach(function () {
     }
 
     TenantManager::setTenant($this->tenant);
+    Storage::fake('local');
     Storage::fake('public');
 });
 
@@ -103,7 +101,7 @@ test('document show endpoint returns document details, active version, and conne
     DocumentVersion::create([
         'document_id' => $doc->id,
         'version_number' => 1,
-        'file_path' => 'documents/' . $this->tenant->id . '/test.pdf',
+        'file_path' => 'documents/'.$this->tenant->id.'/test.pdf',
         'file_name' => 'test_po.pdf',
         'file_size' => 20480,
         'mime_type' => 'application/pdf',
@@ -111,7 +109,9 @@ test('document show endpoint returns document details, active version, and conne
         'is_active' => true,
     ]);
 
-    $response = $this->actingAs($this->user)->getJson(route('documents.show', $doc->id));
+    $this->actingAs($this->user)->getJson(route('documents.show', $doc->id))->assertNotFound();
+
+    $response = $this->actingAs($this->user)->getJson(route('documents.show', $doc));
 
     $response->assertStatus(200);
     $response->assertJsonStructure([
@@ -133,7 +133,7 @@ test('customer show page includes documents tab and active version', function ()
         ['contact_person' => 'Amit Shah', 'email' => 'amit@monkfood.test', 'status' => 'ACTIVE']
     );
 
-    $response = $this->actingAs($this->user)->get(route('customers.show', $customer->id));
+    $response = $this->actingAs($this->user)->get(route('customers.show', $customer));
 
     $response->assertStatus(200);
     $response->assertSee('Documents');

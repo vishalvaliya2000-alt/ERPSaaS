@@ -1,7 +1,6 @@
 <?php
 
 use App\Models\CreditDebitNote;
-use App\Models\CreditDebitNoteItem;
 use App\Models\Customer;
 use App\Models\Invoice;
 use App\Models\InvoiceItem;
@@ -24,7 +23,7 @@ beforeEach(function () {
     ]);
 
     $this->user = User::first() ?? User::factory()->create(['tenant_id' => $this->tenant->id]);
-    if (!$this->user->tenant_id) {
+    if (! $this->user->tenant_id) {
         $this->user->tenant_id = $this->tenant->id;
         $this->user->save();
     }
@@ -33,7 +32,7 @@ beforeEach(function () {
 
     $this->customerGujarat = Customer::create([
         'tenant_id' => $this->tenant->id,
-        'customer_code' => 'CUST-GJ-' . rand(100, 999),
+        'customer_code' => 'CUST-GJ-'.rand(100, 999),
         'company_name' => 'Gujarat Spices Private Limited',
         'city' => 'Mahuva',
         'state' => 'Gujarat',
@@ -44,7 +43,7 @@ beforeEach(function () {
 
     $this->customerDelhi = Customer::create([
         'tenant_id' => $this->tenant->id,
-        'customer_code' => 'CUST-DL-' . rand(100, 999),
+        'customer_code' => 'CUST-DL-'.rand(100, 999),
         'company_name' => 'Delhi Agro Hub',
         'city' => 'New Delhi',
         'state' => 'Delhi',
@@ -99,13 +98,15 @@ test('credit debit notes index page loads with statistics', function () {
 });
 
 test('api returns invoice details and items for prefilling', function () {
-    $response = $this->actingAs($this->user)->getJson(route('api.invoices.details', $this->invoice->id));
+    $this->actingAs($this->user)->getJson(route('api.invoices.details', $this->invoice->id))->assertNotFound();
+
+    $response = $this->actingAs($this->user)->getJson(route('api.invoices.details', $this->invoice));
 
     $response->assertOk();
     $response->assertJson([
         'success' => true,
         'invoice' => [
-            'id' => $this->invoice->id,
+            'public_id' => $this->invoice->public_id,
             'invoice_number' => 'INV-2026-TEST-001',
             'customer_name' => 'Gujarat Spices Private Limited',
         ],
@@ -136,8 +137,8 @@ test('user can issue a credit note for sales return with intra-state CGST and SG
                 'tax_rate_percent' => 5.00,
                 'product_id' => $this->product->id,
                 'invoice_item_id' => $this->invoiceItem->id,
-            ]
-        ]
+            ],
+        ],
     ];
 
     $response = $this->actingAs($this->user)->postJson(route('credit-debit-notes.store'), $payload);
@@ -148,15 +149,15 @@ test('user can issue a credit note for sales return with intra-state CGST and SG
     $note = CreditDebitNote::where('note_number', 'CN-2026-0001')->first();
     expect($note)->not->toBeNull();
     expect($note->is_credit_note)->toBeTrue();
-    expect((float)$note->subtotal)->toBe(1400.00); // 10 * 140
-    expect((float)$note->tax_amount)->toBe(70.00);  // 5% of 1400
-    expect((float)$note->total_amount)->toBe(1470.00);
+    expect((float) $note->subtotal)->toBe(1400.00); // 10 * 140
+    expect((float) $note->tax_amount)->toBe(70.00);  // 5% of 1400
+    expect((float) $note->total_amount)->toBe(1470.00);
 
     // Intra-state check (Both in Gujarat)
     expect($note->is_interstate)->toBeFalse();
-    expect((float)$note->cgst_amount)->toBe(35.00);
-    expect((float)$note->sgst_amount)->toBe(35.00);
-    expect((float)$note->igst_amount)->toBe(0.00);
+    expect((float) $note->cgst_amount)->toBe(35.00);
+    expect((float) $note->sgst_amount)->toBe(35.00);
+    expect((float) $note->igst_amount)->toBe(0.00);
 
     // Verify items
     expect($note->items)->toHaveCount(1);
@@ -164,8 +165,8 @@ test('user can issue a credit note for sales return with intra-state CGST and SG
 
     // VERY IMPORTANT: Verify that existing invoice record remained completely untouched!
     $freshInvoice = $this->invoice->fresh();
-    expect((float)$freshInvoice->total_amount)->toBe((float)$originalInvTotal);
-    expect((float)$freshInvoice->balance_due)->toBe((float)$originalBalanceDue);
+    expect((float) $freshInvoice->total_amount)->toBe((float) $originalInvTotal);
+    expect((float) $freshInvoice->balance_due)->toBe((float) $originalBalanceDue);
 
     // And dynamic adjustment accessor reflects the credit
     expect($freshInvoice->total_credited_amount)->toBe(1470.00);
@@ -187,8 +188,8 @@ test('user can issue an interstate credit note with IGST', function () {
                 'uom' => 'KGS',
                 'rate' => 5.00, // ₹5 discount per kg
                 'tax_rate_percent' => 5.00,
-            ]
-        ]
+            ],
+        ],
     ];
 
     $response = $this->actingAs($this->user)->postJson(route('credit-debit-notes.store'), $payload);
@@ -199,11 +200,11 @@ test('user can issue an interstate credit note with IGST', function () {
 
     // Interstate check (Gujarat to Delhi)
     expect($note->is_interstate)->toBeTrue();
-    expect((float)$note->subtotal)->toBe(500.00);
-    expect((float)$note->tax_amount)->toBe(25.00);
-    expect((float)$note->igst_amount)->toBe(25.00);
-    expect((float)$note->cgst_amount)->toBe(0.00);
-    expect((float)$note->sgst_amount)->toBe(0.00);
+    expect((float) $note->subtotal)->toBe(500.00);
+    expect((float) $note->tax_amount)->toBe(25.00);
+    expect((float) $note->igst_amount)->toBe(25.00);
+    expect((float) $note->cgst_amount)->toBe(0.00);
+    expect((float) $note->sgst_amount)->toBe(0.00);
 });
 
 test('user can issue a supplementary debit note', function () {
@@ -221,8 +222,8 @@ test('user can issue a supplementary debit note', function () {
                 'uom' => 'LOT',
                 'rate' => 3000.00,
                 'tax_rate_percent' => 18.00,
-            ]
-        ]
+            ],
+        ],
     ];
 
     $response = $this->actingAs($this->user)->postJson(route('credit-debit-notes.store'), $payload);
@@ -231,9 +232,9 @@ test('user can issue a supplementary debit note', function () {
     $note = CreditDebitNote::where('note_number', 'DN-2026-0001')->first();
     expect($note)->not->toBeNull();
     expect($note->is_debit_note)->toBeTrue();
-    expect((float)$note->subtotal)->toBe(3000.00);
-    expect((float)$note->tax_amount)->toBe(540.00); // 18% of 3000
-    expect((float)$note->total_amount)->toBe(3540.00);
+    expect((float) $note->subtotal)->toBe(3000.00);
+    expect((float) $note->tax_amount)->toBe(540.00); // 18% of 3000
+    expect((float) $note->total_amount)->toBe(3540.00);
 });
 
 test('note detail and printable voucher pages render cleanly', function () {
@@ -253,13 +254,13 @@ test('note detail and printable voucher pages render cleanly', function () {
     ]);
 
     // Detail view
-    $showResp = $this->actingAs($this->user)->get(route('credit-debit-notes.show', $note->id));
+    $showResp = $this->actingAs($this->user)->get(route('credit-debit-notes.show', $note));
     $showResp->assertOk();
     $showResp->assertSee('CN-VIEW-001');
     $showResp->assertSee('Gujarat Spices Private Limited');
 
     // Print view
-    $printResp = $this->actingAs($this->user)->get(route('credit-debit-notes.print', $note->id));
+    $printResp = $this->actingAs($this->user)->get(route('credit-debit-notes.print', $note));
     $printResp->assertOk();
     $printResp->assertSee('CN-VIEW-001');
     $printResp->assertSee('Print Voucher');
@@ -278,7 +279,7 @@ test('user can cancel a note without deleting it', function () {
         'status' => 'ISSUED',
     ]);
 
-    $resp = $this->actingAs($this->user)->post(route('credit-debit-notes.cancel', $note->id));
+    $resp = $this->actingAs($this->user)->post(route('credit-debit-notes.cancel', $note));
     $resp->assertSessionHas('success');
 
     expect($note->fresh()->status)->toBe('CANCELLED');

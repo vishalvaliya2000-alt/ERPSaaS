@@ -85,7 +85,7 @@ test('OWNER can view customer index and show', function () {
     $customer = createCleanCustomer($this->tenantA);
 
     $this->actingAs($owner)->get(route('customers.index'))->assertOk();
-    $this->actingAs($owner)->get(route('customers.show', $customer->id))->assertOk();
+    $this->actingAs($owner)->get(route('customers.show', $customer))->assertOk();
 });
 
 test('OWNER can create customer', function () {
@@ -105,7 +105,7 @@ test('OWNER can update customer', function () {
     $owner = createTestUserForRole($this->tenantA, 'OWNER', 'owner');
     $customer = createCleanCustomer($this->tenantA, 'Pre-Update Customer');
 
-    $response = $this->actingAs($owner)->post(route('customers.update', $customer->id), [
+    $response = $this->actingAs($owner)->post(route('customers.update', $customer), [
         'company_name' => 'Owner Updated Name',
         'city' => 'Surat',
     ]);
@@ -120,7 +120,7 @@ test('OWNER can delete clean customer', function () {
     $owner = createTestUserForRole($this->tenantA, 'OWNER', 'owner');
     $customer = createCleanCustomer($this->tenantA, 'To Be Deleted By Owner');
 
-    $response = $this->actingAs($owner)->post(route('customers.destroy', $customer->id));
+    $response = $this->actingAs($owner)->post(route('customers.destroy', $customer));
 
     $response->assertRedirect(route('customers.index'));
     $response->assertSessionHas('success');
@@ -131,7 +131,7 @@ test('ADMIN can delete clean customer', function () {
     $admin = createTestUserForRole($this->tenantA, 'ADMIN', 'admin');
     $customer = createCleanCustomer($this->tenantA, 'To Be Deleted By Admin');
 
-    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer->id));
+    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer));
 
     $response->assertRedirect(route('customers.index'));
     $response->assertSessionHas('success');
@@ -142,7 +142,7 @@ test('MANAGING_DIRECTOR can delete clean customer', function () {
     $md = createTestUserForRole($this->tenantA, 'MANAGING_DIRECTOR', 'md');
     $customer = createCleanCustomer($this->tenantA, 'To Be Deleted By MD');
 
-    $response = $this->actingAs($md)->post(route('customers.destroy', $customer->id));
+    $response = $this->actingAs($md)->post(route('customers.destroy', $customer));
 
     $response->assertRedirect(route('customers.index'));
     $response->assertSessionHas('success');
@@ -155,7 +155,7 @@ test('SALES can view, create, update, but is forbidden (403) from deleting custo
 
     // View allowed
     $this->actingAs($sales)->get(route('customers.index'))->assertOk();
-    $this->actingAs($sales)->get(route('customers.show', $customer->id))->assertOk();
+    $this->actingAs($sales)->get(route('customers.show', $customer))->assertOk();
 
     // Create allowed
     $this->actingAs($sales)->post(route('customers.store'), [
@@ -164,12 +164,12 @@ test('SALES can view, create, update, but is forbidden (403) from deleting custo
     ])->assertRedirect();
 
     // Update allowed
-    $this->actingAs($sales)->post(route('customers.update', $customer->id), [
+    $this->actingAs($sales)->post(route('customers.update', $customer), [
         'city' => 'Gandhinagar',
     ])->assertRedirect();
 
     // Delete FORBIDDEN (403)
-    $this->actingAs($sales)->post(route('customers.destroy', $customer->id))->assertForbidden();
+    $this->actingAs($sales)->post(route('customers.destroy', $customer))->assertForbidden();
 
     // Customer remains intact
     expect(Customer::find($customer->id))->not->toBeNull();
@@ -181,7 +181,7 @@ test('ACCOUNTS can view, create, update, but is forbidden (403) from deleting cu
 
     // View allowed
     $this->actingAs($accounts)->get(route('customers.index'))->assertOk();
-    $this->actingAs($accounts)->get(route('customers.show', $customer->id))->assertOk();
+    $this->actingAs($accounts)->get(route('customers.show', $customer))->assertOk();
 
     // Create allowed
     $this->actingAs($accounts)->post(route('customers.store'), [
@@ -190,12 +190,12 @@ test('ACCOUNTS can view, create, update, but is forbidden (403) from deleting cu
     ])->assertRedirect();
 
     // Update allowed
-    $this->actingAs($accounts)->post(route('customers.update', $customer->id), [
+    $this->actingAs($accounts)->post(route('customers.update', $customer), [
         'city' => 'Vadodara',
     ])->assertRedirect();
 
     // Delete FORBIDDEN (403)
-    $this->actingAs($accounts)->post(route('customers.destroy', $customer->id))->assertForbidden();
+    $this->actingAs($accounts)->post(route('customers.destroy', $customer))->assertForbidden();
 
     // Customer remains intact
     expect(Customer::find($customer->id))->not->toBeNull();
@@ -207,7 +207,7 @@ test('DISPATCH can view customer, but is forbidden (403) from create, update, de
 
     // View allowed
     $this->actingAs($dispatch)->get(route('customers.index'))->assertOk();
-    $this->actingAs($dispatch)->get(route('customers.show', $customer->id))->assertOk();
+    $this->actingAs($dispatch)->get(route('customers.show', $customer))->assertOk();
 
     // Create FORBIDDEN (403)
     $this->actingAs($dispatch)->post(route('customers.store'), [
@@ -215,12 +215,12 @@ test('DISPATCH can view customer, but is forbidden (403) from create, update, de
     ])->assertForbidden();
 
     // Update FORBIDDEN (403)
-    $this->actingAs($dispatch)->post(route('customers.update', $customer->id), [
+    $this->actingAs($dispatch)->post(route('customers.update', $customer), [
         'city' => 'Forbidden City',
     ])->assertForbidden();
 
     // Delete FORBIDDEN (403)
-    $this->actingAs($dispatch)->post(route('customers.destroy', $customer->id))->assertForbidden();
+    $this->actingAs($dispatch)->post(route('customers.destroy', $customer))->assertForbidden();
 
     // Customer remains intact
     expect(Customer::find($customer->id))->not->toBeNull();
@@ -232,7 +232,7 @@ test('VIEWER can view customer, but is forbidden (403) from create, update, dele
 
     // View allowed
     $this->actingAs($viewer)->get(route('customers.index'))->assertOk();
-    $this->actingAs($viewer)->get(route('customers.show', $customer->id))->assertOk();
+    $this->actingAs($viewer)->get(route('customers.show', $customer))->assertOk();
 
     // Create FORBIDDEN (403)
     $this->actingAs($viewer)->post(route('customers.store'), [
@@ -240,12 +240,12 @@ test('VIEWER can view customer, but is forbidden (403) from create, update, dele
     ])->assertForbidden();
 
     // Update FORBIDDEN (403)
-    $this->actingAs($viewer)->post(route('customers.update', $customer->id), [
+    $this->actingAs($viewer)->post(route('customers.update', $customer), [
         'city' => 'Forbidden City',
     ])->assertForbidden();
 
     // Delete FORBIDDEN (403)
-    $this->actingAs($viewer)->post(route('customers.destroy', $customer->id))->assertForbidden();
+    $this->actingAs($viewer)->post(route('customers.destroy', $customer))->assertForbidden();
 
     // Customer remains intact
     expect(Customer::find($customer->id))->not->toBeNull();
@@ -268,10 +268,10 @@ test('unauthorized role is forbidden (403) from pipeline deal-to-customer conver
     ]);
 
     // DISPATCH cannot convert lead to customer (403)
-    $this->actingAs($dispatch)->post(route('pipeline.convert', $lead->id))->assertForbidden();
+    $this->actingAs($dispatch)->post(route('pipeline.convert', $lead))->assertForbidden();
 
     // SALES can convert lead to customer (302)
-    $response = $this->actingAs($sales)->post(route('pipeline.convert', $lead->id));
+    $response = $this->actingAs($sales)->post(route('pipeline.convert', $lead));
     $response->assertRedirect();
     $lead->refresh();
     expect($lead->stage)->toBe('WON');
@@ -293,7 +293,7 @@ test('user cannot view customer belonging to another tenant (403 or 404)', funct
     expect(Gate::forUser($userA)->allows('view', $customerB))->toBeFalse();
 
     // HTTP check: TenantScope prevents query (404) or Policy forbids (403)
-    $response = $this->actingAs($userA)->get(route('customers.show', $customerB->id));
+    $response = $this->actingAs($userA)->get(route('customers.show', $customerB));
     expect(in_array($response->status(), [403, 404], true))->toBeTrue();
 });
 
@@ -306,7 +306,7 @@ test('user cannot update customer belonging to another tenant (403 or 404)', fun
 
     expect(Gate::forUser($userA)->allows('update', $customerB))->toBeFalse();
 
-    $response = $this->actingAs($userA)->post(route('customers.update', $customerB->id), [
+    $response = $this->actingAs($userA)->post(route('customers.update', $customerB), [
         'company_name' => 'Malicious Cross-Tenant Renaming',
     ]);
     expect(in_array($response->status(), [403, 404], true))->toBeTrue();
@@ -321,7 +321,7 @@ test('user cannot delete customer belonging to another tenant (403 or 404)', fun
 
     expect(Gate::forUser($ownerA)->allows('delete', $customerB))->toBeFalse();
 
-    $response = $this->actingAs($ownerA)->post(route('customers.destroy', $customerB->id));
+    $response = $this->actingAs($ownerA)->post(route('customers.destroy', $customerB));
     expect(in_array($response->status(), [403, 404], true))->toBeTrue();
 
     // Verify Tenant B customer still exists
@@ -365,7 +365,7 @@ test('customer with sales orders cannot be deleted and returns error redirect', 
         'status' => 'CONFIRMED',
     ]);
 
-    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer->id));
+    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer));
 
     $response->assertRedirect();
     $response->assertSessionHas('error');
@@ -391,7 +391,7 @@ test('customer with invoices cannot be deleted and returns error redirect', func
         'status' => 'ISSUED',
     ]);
 
-    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer->id));
+    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer));
 
     $response->assertRedirect();
     $response->assertSessionHas('error');
@@ -413,7 +413,7 @@ test('customer with payment receipts cannot be deleted and returns error redirec
         'receipt_date' => now(),
     ]);
 
-    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer->id));
+    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer));
 
     $response->assertRedirect();
     $response->assertSessionHas('error');
@@ -438,7 +438,7 @@ test('customer with credit or debit notes cannot be deleted and returns error re
         'status' => 'APPROVED',
     ]);
 
-    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer->id));
+    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer));
 
     $response->assertRedirect();
     $response->assertSessionHas('error');
@@ -461,7 +461,7 @@ test('customer with quotations cannot be deleted and returns error redirect', fu
         'status' => 'SENT',
     ]);
 
-    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer->id));
+    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer));
 
     $response->assertRedirect();
     $response->assertSessionHas('error');
@@ -490,7 +490,7 @@ test('customer with samples cannot be deleted and returns error redirect', funct
         'trial_status' => 'Pending',
     ]);
 
-    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer->id));
+    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer));
 
     $response->assertRedirect();
     $response->assertSessionHas('error');
@@ -520,7 +520,7 @@ test('customer with stored documents cannot be deleted, preserving file referenc
         'file_hash' => hash('sha256', 'mock-content'),
     ]);
 
-    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer->id));
+    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer));
 
     $response->assertRedirect();
     $response->assertSessionHas('error');
@@ -537,7 +537,7 @@ test('customer with outstanding balance (> 0) cannot be deleted and returns erro
     $customer = createCleanCustomer($this->tenantA);
     $customer->update(['outstanding_amount' => 14500.50]);
 
-    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer->id));
+    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer));
 
     $response->assertRedirect();
     $response->assertSessionHas('error');
@@ -587,7 +587,7 @@ test('clean customer deletion cleans up contacts, followups, activities, and aiI
         'recommended_action' => 'Contact for upcoming season contract',
     ]);
 
-    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer->id));
+    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer));
 
     $response->assertRedirect(route('customers.index'));
     $response->assertSessionHas('success');
@@ -627,7 +627,7 @@ test('transaction rolls back if an exception occurs during customer deletion', f
         }
     });
 
-    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer->id));
+    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer));
 
     $response->assertRedirect();
     $response->assertSessionHas('error');
@@ -651,7 +651,7 @@ test('customer deletion executes under pessimistic lock and safely aborts transa
         'status' => 'CONFIRMED',
     ]);
 
-    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer->id));
+    $response = $this->actingAs($admin)->post(route('customers.destroy', $customer));
 
     $response->assertRedirect();
     $response->assertSessionHas('error');

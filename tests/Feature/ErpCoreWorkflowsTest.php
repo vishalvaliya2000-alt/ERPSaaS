@@ -1,7 +1,9 @@
 <?php
 
 use App\Models\Customer;
+use App\Models\Invoice;
 use App\Models\Product;
+use App\Models\ProductCategory;
 use App\Models\Sample;
 use App\Models\Tenant;
 use App\Models\User;
@@ -68,8 +70,12 @@ test('sample status update endpoint functions properly via route samples.status'
         'trial_status' => 'Pending',
     ]);
 
+    $this->actingAs($this->user)
+        ->postJson(route('samples.status', $sample->id), ['delivery_status' => 'DELIVERED'])
+        ->assertNotFound();
+
     $response = $this->actingAs($this->user)
-        ->postJson(route('samples.status', $sample->id), [
+        ->postJson(route('samples.status', $sample), [
             'delivery_status' => 'DELIVERED',
             'trial_status' => 'In Trial',
             'customer_feedback' => 'Sample received in moisture-proof packaging.',
@@ -114,24 +120,55 @@ test('pipeline page renders 6-stage funnel ribbon and add lead action', function
     $response->assertSee('Closed Won &amp; Customer', false);
 });
 
-test('invoices page renders 11-column ERP data table and AR ledger KPIs', function () {
+test('invoices page renders redesigned invoice cards and AR ledger KPIs without tables', function () {
+    $customer = Customer::create([
+        'tenant_id' => $this->tenant->id,
+        'company_name' => 'Invoice Card Verification Client',
+        'city' => 'Mahuva',
+        'state' => 'Gujarat',
+    ]);
+
+    $invoice = Invoice::create([
+        'tenant_id' => $this->tenant->id,
+        'customer_id' => $customer->id,
+        'invoice_number' => 'INV-CARD-TEST-001',
+        'invoice_date' => now(),
+        'due_date' => now()->addDays(30),
+        'material_subtotal' => 50000,
+        'freight_amount' => 0,
+        'subtotal' => 50000,
+        'gst_amount' => 2500,
+        'total_amount' => 52500,
+        'amount_received' => 0,
+        'balance_due' => 52500,
+        'status' => 'ISSUED',
+    ]);
+
     $response = $this->actingAs($this->user)->get(route('invoices.index'));
     $response->assertStatus(200);
+    $response->assertDontSee('<table', false);
     $response->assertSee('Invoices & AR Ledger', false);
     $response->assertSee('Total Invoiced');
     $response->assertSee('Total Collections');
     $response->assertSee('Balance Outstanding');
     $response->assertSee('Generate Invoice');
     $response->assertSee('Payment Receipt');
-    $response->assertSee('Invoice No.');
-    $response->assertSee('Customer');
-    $response->assertSee('Linked PO');
-    $response->assertSee('Shipment / LR');
-    $response->assertSee('Invoice Amount');
+    $response->assertSee('All Invoices');
+    $response->assertSee('Awaiting Payment');
+    $response->assertSee('Overdue');
+    $response->assertSee('Fully Settled');
+    $response->assertSee('Multi-PO Shipment Invoicing:');
+    $response->assertSee($invoice->invoice_number);
+    $response->assertSee('Invoice Card Verification Client');
+    $response->assertSee('Linked Order(s)');
+    $response->assertSee('Transport Bilty');
+    $response->assertSee('Settlement Progress');
+    $response->assertSee('Billed');
     $response->assertSee('Received');
-    $response->assertSee('Balance Due');
-    $response->assertSee('Due Date & Aging', false);
+    $response->assertSee('Due');
+    $response->assertSee('Record Payment');
     $response->assertSee('Payment Receipts & Bank Settlements', false);
+    $response->assertSee('Bank Credits');
 });
 
 test('products page renders edit action and edit modal', function () {
@@ -148,7 +185,7 @@ test('different tenants can independently create products and categories with id
 
     // Tenant A creates Onion Products
     TenantManager::setTenant($tenantA);
-    $catA = \App\Models\ProductCategory::create([
+    $catA = ProductCategory::create([
         'tenant_id' => $tenantA->id,
         'name' => 'Onion Products',
         'slug' => 'onion',
@@ -163,7 +200,7 @@ test('different tenants can independently create products and categories with id
 
     // Tenant B creates identical category and SKU independently
     TenantManager::setTenant($tenantB);
-    $catB = \App\Models\ProductCategory::create([
+    $catB = ProductCategory::create([
         'tenant_id' => $tenantB->id,
         'name' => 'Onion Products',
         'slug' => 'onion',
@@ -181,4 +218,3 @@ test('different tenants can independently create products and categories with id
     expect($catA->tenant_id)->toBe($tenantA->id);
     expect($catB->tenant_id)->toBe($tenantB->id);
 });
-

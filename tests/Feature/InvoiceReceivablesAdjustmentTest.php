@@ -360,7 +360,8 @@ test('cancelled notes are completely excluded and note cancellation reverses eff
     expect((float) $this->customer->fresh()->outstanding_amount)->toBe(121000.00);
 
     // Cancel Debit Note
-    $cancelResp = $this->actingAs($this->user)->post(route('credit-debit-notes.cancel', $dn->id));
+    $this->actingAs($this->user)->post(route('credit-debit-notes.cancel', $dn->id))->assertNotFound();
+    $cancelResp = $this->actingAs($this->user)->post(route('credit-debit-notes.cancel', $dn));
     $cancelResp->assertSessionHas('success');
 
     expect($dn->fresh()->status)->toBe('CANCELLED');
@@ -369,7 +370,7 @@ test('cancelled notes are completely excluded and note cancellation reverses eff
     expect((float) $this->customer->fresh()->outstanding_amount)->toBe(114000.00);
 
     // Cancel again (idempotent, does not double revert)
-    $cancelResp2 = $this->actingAs($this->user)->post(route('credit-debit-notes.cancel', $dn->id));
+    $cancelResp2 = $this->actingAs($this->user)->post(route('credit-debit-notes.cancel', $dn));
     $cancelResp2->assertSessionHas('info');
     expect((float) $this->customer->fresh()->outstanding_amount)->toBe(114000.00);
 });
@@ -439,8 +440,11 @@ test('tenant isolation ensures notes and receipts cannot cross tenants', functio
         'payment_mode' => 'UPI',
     ]);
 
-    // Should fail with 404
-    $rcpResp->assertStatus(404);
+    // Tenant-scoped Rule::exists rejects cross-tenant invoice_id upfront on web POST
+    $rcpResp->assertStatus(302);
+    $rcpResp->assertSessionHasErrors('invoice_id');
+    expect(PaymentReceipt::withoutGlobalScopes()->where('invoice_id', $invoiceA->id)->count())->toBe(0);
+    expect((float) $invoiceA->fresh()->amount_received)->toBe(0.00);
 });
 
 test('concurrency row locking prevents simultaneous payment over-settlement on innoDB', function () {
@@ -659,7 +663,7 @@ test('multiple credit and debit notes calculated accurately with chronological i
     expect((float) $invoice->fresh()->adjusted_balance_due)->toBe(100000.00);
 
     // Cancel CN2 (5,000 credit) -> active credits become 20,000 -> adjusted total becomes 205,000 -> balance becomes 105,000
-    $this->actingAs($this->user)->post(route('credit-debit-notes.cancel', $cn2->id));
+    $this->actingAs($this->user)->post(route('credit-debit-notes.cancel', $cn2));
 
     $invFresh2 = $invoice->fresh();
     expect((float) $invFresh2->total_credited_amount)->toBe(20000.00);
@@ -887,7 +891,7 @@ test('D-4: unrelated invoice payment or note cancellation preserves unadjusted a
     expect((float) $this->customer->fresh()->outstanding_amount)->toBe(40000.00);
 
     // Cancel DN
-    $this->actingAs($this->user)->post(route('credit-debit-notes.cancel', $dn->id));
+    $this->actingAs($this->user)->post(route('credit-debit-notes.cancel', $dn));
     // Reverts to 35,000, unadjusted advance is completely preserved
     expect((float) $this->customer->fresh()->outstanding_amount)->toBe(35000.00);
 });

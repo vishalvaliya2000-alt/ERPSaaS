@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
+    Storage::fake('local');
     Storage::fake('public');
 
     $this->tenant = Tenant::first() ?? Tenant::create([
@@ -51,7 +52,9 @@ test('products index page loads and shows document indicator column', function (
 });
 
 test('api returns product documents, photos, and shares in JSON', function () {
-    $response = $this->actingAs($this->user)->getJson(route('products.documents.api', $this->product->id));
+    $this->actingAs($this->user)->getJson(route('products.documents.api', $this->product->id))->assertNotFound();
+
+    $response = $this->actingAs($this->user)->getJson(route('products.documents.api', $this->product->public_id));
 
     $response->assertOk();
     $response->assertJson([
@@ -70,7 +73,7 @@ test('user can upload multiple photos and first photo becomes primary', function
     $photo1 = UploadedFile::fake()->image('cut_inspection_1.jpg', 600, 600);
     $photo2 = UploadedFile::fake()->image('packaging_box_2.png', 800, 800);
 
-    $response = $this->actingAs($this->user)->postJson(route('products.photos.upload', $this->product->id), [
+    $response = $this->actingAs($this->user)->postJson(route('products.photos.upload', $this->product->public_id), [
         'photos' => [$photo1, $photo2],
     ]);
 
@@ -87,15 +90,15 @@ test('user can upload multiple photos and first photo becomes primary', function
     expect($photos[1]->is_primary)->toBeFalse();
     expect($photos[0]->file_name)->toBe('cut_inspection_1.jpg');
 
-    Storage::disk('public')->assertExists($photos[0]->file_path);
-    Storage::disk('public')->assertExists($photos[1]->file_path);
+    Storage::disk('local')->assertExists($photos[0]->file_path);
+    Storage::disk('local')->assertExists($photos[1]->file_path);
 });
 
 test('user can set another photo as primary and reorder photos', function () {
     $photo1 = UploadedFile::fake()->image('photo_1.jpg');
     $photo2 = UploadedFile::fake()->image('photo_2.jpg');
 
-    $this->actingAs($this->user)->postJson(route('products.photos.upload', $this->product->id), [
+    $this->actingAs($this->user)->postJson(route('products.photos.upload', $this->product->public_id), [
         'photos' => [$photo1, $photo2],
     ]);
 
@@ -107,8 +110,8 @@ test('user can set another photo as primary and reorder photos', function () {
 
     // Set p2 as primary
     $resp = $this->actingAs($this->user)->postJson(route('products.photos.set-primary', [
-        'id' => $this->product->id,
-        'docId' => $p2->id,
+        'product' => $this->product->public_id,
+        'productDocument' => $p2->public_id,
     ]));
     $resp->assertOk();
 
@@ -116,7 +119,7 @@ test('user can set another photo as primary and reorder photos', function () {
     expect($p1->fresh()->is_primary)->toBeFalse();
 
     // Reorder photos
-    $reorderResp = $this->actingAs($this->user)->postJson(route('products.photos.reorder', $this->product->id), [
+    $reorderResp = $this->actingAs($this->user)->postJson(route('products.photos.reorder', $this->product->public_id), [
         'photo_ids' => [$p2->id, $p1->id],
     ]);
     $reorderResp->assertOk();
@@ -128,7 +131,7 @@ test('user can set another photo as primary and reorder photos', function () {
 test('user can upload technical documents with COA, spec, validity, and versioning', function () {
     $pdf = UploadedFile::fake()->create('COA_Batch_2026.pdf', 500, 'application/pdf');
 
-    $response = $this->actingAs($this->user)->postJson(route('products.documents.upload', $this->product->id), [
+    $response = $this->actingAs($this->user)->postJson(route('products.documents.upload', $this->product->public_id), [
         'document' => $pdf,
         'document_type' => 'coa',
         'file_name' => 'COA Batch 2026-Q1',
@@ -153,12 +156,12 @@ test('user can upload technical documents with COA, spec, validity, and versioni
     expect($doc->is_expired)->toBeFalse();
     expect($doc->notes)->toBe('Tested for Salmonella and E. coli negative');
 
-    Storage::disk('public')->assertExists($doc->file_path);
+    Storage::disk('local')->assertExists($doc->file_path);
 });
 
 test('uploading a new latest document demotes existing latest of same type', function () {
     $fileV1 = UploadedFile::fake()->create('TDS_v1.pdf', 300, 'application/pdf');
-    $res1 = $this->actingAs($this->user)->postJson(route('products.documents.upload', $this->product->id), [
+    $res1 = $this->actingAs($this->user)->postJson(route('products.documents.upload', $this->product->public_id), [
         'document' => $fileV1,
         'document_type' => 'specification_sheet',
         'file_name' => 'Technical Data Sheet v1.0',
@@ -173,7 +176,7 @@ test('uploading a new latest document demotes existing latest of same type', fun
 
     // Upload v2 marked as latest
     $fileV2 = UploadedFile::fake()->create('TDS_v2.pdf', 320, 'application/pdf');
-    $res2 = $this->actingAs($this->user)->postJson(route('products.documents.upload', $this->product->id), [
+    $res2 = $this->actingAs($this->user)->postJson(route('products.documents.upload', $this->product->public_id), [
         'document' => $fileV2,
         'document_type' => 'specification_sheet',
         'file_name' => 'Technical Data Sheet v2.0',
@@ -192,16 +195,16 @@ test('can download all product documents and photos as a ZIP archive', function 
     $photo = UploadedFile::fake()->image('sample_photo.jpg');
     $coa = UploadedFile::fake()->create('sample_coa.pdf', 200, 'application/pdf');
 
-    $this->actingAs($this->user)->postJson(route('products.photos.upload', $this->product->id), [
+    $this->actingAs($this->user)->postJson(route('products.photos.upload', $this->product->public_id), [
         'photos' => [$photo],
     ]);
-    $this->actingAs($this->user)->postJson(route('products.documents.upload', $this->product->id), [
+    $this->actingAs($this->user)->postJson(route('products.documents.upload', $this->product->public_id), [
         'document' => $coa,
         'document_type' => 'coa',
         'file_name' => 'Certificate_Of_Analysis.pdf',
     ]);
 
-    $response = $this->actingAs($this->user)->get(route('products.documents.download-all', $this->product->id));
+    $response = $this->actingAs($this->user)->get(route('products.documents.download-all', $this->product->public_id));
 
     $response->assertOk();
     $response->assertHeader('content-type', 'application/zip');
@@ -209,7 +212,7 @@ test('can download all product documents and photos as a ZIP archive', function 
 
 test('user can generate a public share link with optional password and expiry', function () {
     $coa = UploadedFile::fake()->create('sample_coa.pdf', 200, 'application/pdf');
-    $uploadResp = $this->actingAs($this->user)->postJson(route('products.documents.upload', $this->product->id), [
+    $uploadResp = $this->actingAs($this->user)->postJson(route('products.documents.upload', $this->product->public_id), [
         'document' => $coa,
         'document_type' => 'coa',
         'file_name' => 'Client_COA.pdf',
@@ -218,7 +221,7 @@ test('user can generate a public share link with optional password and expiry', 
     $doc = ProductDocument::where('product_id', $this->product->id)->first();
     expect($doc)->not->toBeNull();
 
-    $response = $this->actingAs($this->user)->postJson(route('products.documents.share.create', $this->product->id), [
+    $response = $this->actingAs($this->user)->postJson(route('products.documents.share.create', $this->product->public_id), [
         'title' => 'Client Quality Dossier',
         'recipient_email' => 'importer@germany.de',
         'expires_in' => '7d',
@@ -245,12 +248,12 @@ test('public customer share portal requires password if protected and allows vie
         'product_id' => $this->product->id,
         'document_type' => ProductDocument::TYPE_COA,
         'file_name' => 'Verified_COA.pdf',
-        'file_path' => 'product_documents/' . $this->product->id . '/test.pdf',
+        'file_path' => 'product_documents/'.$this->product->id.'/test.pdf',
         'file_size' => 1024,
         'mime_type' => 'application/pdf',
         'is_latest' => true,
     ]);
-    Storage::disk('public')->put($doc->file_path, 'dummy content');
+    Storage::disk('local')->put($doc->file_path, 'dummy content');
 
     $share = ProductDocumentShare::create([
         'tenant_id' => $this->tenant->id,

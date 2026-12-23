@@ -69,7 +69,7 @@ test('customer creation stores Legal Name and Trade Name and auto-generates Cust
     expect($created->customer_code)->toStartWith('CUST-');
     expect($created->legal_name)->toBe('Balaji Agro Industries Pvt Ltd');
 
-    $response->assertRedirect(route('customers.show', $created->id));
+    $response->assertRedirect(route('customers.show', $created));
 });
 
 test('customer creation accepts legal_name attribute directly', function () {
@@ -84,7 +84,7 @@ test('customer creation accepts legal_name attribute directly', function () {
     expect($created)->not->toBeNull();
     expect($created->trade_name)->toBe('Kisan Pure Foods');
     expect($created->customer_code)->toStartWith('CUST-');
-    $response->assertRedirect(route('customers.show', $created->id));
+    $response->assertRedirect(route('customers.show', $created));
 });
 
 test('customers index displays Legal Name, Trade Name and auto-generated customer code in modal', function () {
@@ -351,8 +351,9 @@ test('customer product fulfillment summary accurately calculates quantities per 
     expect($garlicEager->total_shipped)->toEqual(5000.0);
     expect($garlicEager->total_pending)->toEqual(10000.0);
 
-    // Test Customer Show HTTP Response
-    $response = $this->actingAs($this->user)->get(route('customers.show', $customer->id));
+    // Test Customer Show HTTP Response (numeric ID returns 404, opaque public_id returns 200)
+    $this->actingAs($this->user)->get(route('customers.show', $customer->id))->assertNotFound();
+    $response = $this->actingAs($this->user)->get(route('customers.show', $customer));
     $response->assertStatus(200);
     $response->assertSee('Product-Wise Orders');
     $response->assertSee('Garlic Powder Special Grade');

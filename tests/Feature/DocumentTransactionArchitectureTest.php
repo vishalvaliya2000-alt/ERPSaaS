@@ -4,6 +4,7 @@ use App\Models\BusinessDocument;
 use App\Models\CommercialShipment;
 use App\Models\Customer;
 use App\Models\DocumentVersion;
+use App\Models\FollowupTask;
 use App\Models\Invoice;
 use App\Models\Product;
 use App\Models\SalesOrder;
@@ -35,23 +36,24 @@ beforeEach(function () {
     }
 
     TenantManager::setTenant($this->tenant);
+    Storage::fake('local');
     Storage::fake('public');
 
     // Create baseline customer and product
     $this->customer = Customer::create([
         'tenant_id' => $this->tenant->id,
-        'customer_code' => 'CUST-TEST-' . rand(100, 999),
+        'customer_code' => 'CUST-TEST-'.rand(100, 999),
         'company_name' => 'Test Spice Global Foods',
         'city' => 'Mahuva',
         'state' => 'Gujarat',
-        'gst_number' => '24AAACT' . rand(1000, 9999) . 'Z1Z1',
+        'gst_number' => '24AAACT'.rand(1000, 9999).'Z1Z1',
         'payment_terms_days' => 30,
         'stage' => 'ACTIVE',
     ]);
 
     $this->product = Product::create([
         'tenant_id' => $this->tenant->id,
-        'product_code' => 'PRD-' . rand(100, 999),
+        'product_code' => 'PRD-'.rand(100, 999),
         'product_name' => 'Premium White Onion Powder',
         'granulation' => 'Powder 80-100 Mesh',
         'standard_rate' => 140,
@@ -96,8 +98,9 @@ test('1. Sales order creation directly attaches customer po document with bidire
     expect($doc->customer_id)->toBe($this->customer->id);
     expect($doc->activeVersion)->not->toBeNull();
 
-    // Verify file stored in storage disk
-    Storage::disk('public')->assertExists($doc->activeVersion->file_path);
+    // Verify file stored in private storage disk
+    expect(appStorageDisk())->toBe('local');
+    Storage::disk('local')->assertExists($doc->activeVersion->file_path);
 
     // Verify bidirectional relationships
     expect($order->poDocument)->not->toBeNull();
@@ -137,7 +140,7 @@ test('3. Shipment creation directly attaches transporter LR document with bidire
     $order = SalesOrder::create([
         'tenant_id' => $this->tenant->id,
         'customer_id' => $this->customer->id,
-        'order_number' => 'SO-TEST-' . rand(1000, 9999),
+        'order_number' => 'SO-TEST-'.rand(1000, 9999),
         'po_number' => 'PO-SHP-001',
         'order_date' => now(),
         'total_amount' => 280000,
@@ -188,7 +191,7 @@ test('3. Shipment creation directly attaches transporter LR document with bidire
     expect($doc->customer_id)->toBe($this->customer->id);
 
     // Verify file storage and relations
-    Storage::disk('public')->assertExists($doc->activeVersion->file_path);
+    Storage::disk('local')->assertExists($doc->activeVersion->file_path);
     expect($shipment->lrDocument)->not->toBeNull();
     expect($shipment->lrDocument->id)->toBe($doc->id);
     expect($doc->commercialShipment->id)->toBe($shipment->id);
@@ -231,7 +234,7 @@ test('4. Invoice creation attaches supporting doc and generates official ERP Tax
         ->where('notes', 'like', '%Dispatched via Road Carrier%')
         ->first();
     expect($suppDoc)->not->toBeNull();
-    Storage::disk('public')->assertExists($suppDoc->activeVersion->file_path);
+    Storage::disk('local')->assertExists($suppDoc->activeVersion->file_path);
 
     // Verify ERP-generated Tax Invoice PDF was created and stored
     $pdfDoc = BusinessDocument::where('invoice_id', $invoice->id)
@@ -239,10 +242,11 @@ test('4. Invoice creation attaches supporting doc and generates official ERP Tax
         ->first();
     expect($pdfDoc)->not->toBeNull();
     expect($pdfDoc->document_type)->toBe('INVOICE');
-    Storage::disk('public')->assertExists($pdfDoc->activeVersion->file_path);
+    Storage::disk('local')->assertExists($pdfDoc->activeVersion->file_path);
 
-    // Verify invoice PDF download route
-    $pdfResponse = $this->actingAs($this->user)->get(route('invoices.pdf', $invoice->id));
+    // Verify invoice PDF download route (opaque public_id)
+    $this->actingAs($this->user)->get(route('invoices.pdf', $invoice->id))->assertNotFound();
+    $pdfResponse = $this->actingAs($this->user)->get(route('invoices.pdf', $invoice));
     $pdfResponse->assertStatus(200);
     $pdfResponse->assertHeader('content-type', 'application/pdf');
 });
@@ -277,14 +281,14 @@ test('6. Customer 360 page renders all connected documents and transaction badge
     DocumentVersion::create([
         'document_id' => $poDoc->id,
         'version_number' => 1,
-        'file_path' => 'documents/' . $this->tenant->id . '/test_po.pdf',
+        'file_path' => 'documents/'.$this->tenant->id.'/test_po.pdf',
         'file_name' => 'test_po.pdf',
         'file_size' => 1024,
         'mime_type' => 'application/pdf',
         'is_active' => true,
     ]);
 
-    $response = $this->actingAs($this->user)->get(route('customers.show', $this->customer->id));
+    $response = $this->actingAs($this->user)->get(route('customers.show', $this->customer));
     $response->assertStatus(200);
     $response->assertSee('Customer PO Doc');
     $response->assertSee('Connected Transaction');
@@ -295,7 +299,7 @@ test('7. Two-phase shipment flow: scheduling reserves balance without LR and con
     $order = SalesOrder::create([
         'tenant_id' => $this->tenant->id,
         'customer_id' => $this->customer->id,
-        'order_number' => 'SO-SCHED-' . rand(100, 999),
+        'order_number' => 'SO-SCHED-'.rand(100, 999),
         'order_date' => now(),
         'total_amount' => 140000,
         'status' => 'APPROVED',
@@ -337,11 +341,11 @@ test('7. Two-phase shipment flow: scheduling reserves balance without LR and con
 
     // Verify item quantity deducted/reserved from PO balance
     $orderItem->refresh();
-    expect((float)$orderItem->balance_qty)->toBe(400.0);
-    expect((float)$orderItem->shipped_qty)->toBe(600.0);
+    expect((float) $orderItem->balance_qty)->toBe(400.0);
+    expect((float) $orderItem->shipped_qty)->toBe(600.0);
 
     // Verify FollowupTask created for DISPATCH_SCHEDULE
-    $task = \App\Models\FollowupTask::where('customer_id', $this->customer->id)
+    $task = FollowupTask::where('customer_id', $this->customer->id)
         ->where('type', 'DISPATCH_SCHEDULE')
         ->latest()
         ->first();
@@ -359,7 +363,8 @@ test('7. Two-phase shipment flow: scheduling reserves balance without LR and con
         'lr_document' => $lrFile,
     ];
 
-    $updateResponse = $this->actingAs($this->user)->post("/shipments/{$shipment->id}/update", $confirmData);
+    $this->actingAs($this->user)->post("/shipments/{$shipment->id}/update", $confirmData)->assertNotFound();
+    $updateResponse = $this->actingAs($this->user)->post(route('shipments.update', $shipment), $confirmData);
     $updateResponse->assertRedirect(route('shipments.index'));
 
     $shipment->refresh();
@@ -369,7 +374,7 @@ test('7. Two-phase shipment flow: scheduling reserves balance without LR and con
     expect($shipment->vehicle_number)->toBe('GJ-04-AX-5555');
 
     // Verify delivery confirmation task created
-    $deliveryTask = \App\Models\FollowupTask::where('customer_id', $this->customer->id)
+    $deliveryTask = FollowupTask::where('customer_id', $this->customer->id)
         ->where('type', 'DELIVERY_CONFIRMATION')
         ->latest()
         ->first();
