@@ -7,7 +7,6 @@ use App\Models\CommercialShipment;
 use App\Models\CommercialShipmentItem;
 use App\Models\FollowupTask;
 use App\Models\Invoice;
-use App\Models\Lead;
 use App\Models\PaymentReceipt;
 use App\Models\Product;
 use App\Models\PurchaseOrder;
@@ -48,6 +47,7 @@ class DashboardController extends Controller
             ->leftJoinSub($cdnAgg, 'cdn', fn ($join) => $join->on('cdn.invoice_id', '=', 'inv.id'))
             ->where('inv.tenant_id', $tenantId)
             ->selectRaw("
+                COUNT(*) as total_count,
                 COALESCE(SUM(inv.total_amount), 0) as total_sales,
                 COALESCE(SUM({$adjBalExpr}), 0) as outstanding_receivables,
                 COALESCE(SUM(CASE WHEN ({$adjBalExpr}) <= 0 AND (COALESCE(inv.amount_received, 0) > 0 OR COALESCE(cdn.credits, 0) > 0 OR inv.status = 'PAID') THEN 1 ELSE 0 END), 0) as paid_count,
@@ -55,6 +55,7 @@ class DashboardController extends Controller
             ")
             ->first();
 
+        $totalInvoicesCount = (int) ($invoicePulse->total_count ?? 0);
         $totalSales = round((float) ($invoicePulse->total_sales ?? 0), 2);
         $outstandingReceivables = round((float) ($invoicePulse->outstanding_receivables ?? 0), 2);
         $paidInvoicesCount = (int) ($invoicePulse->paid_count ?? 0);
@@ -107,8 +108,13 @@ class DashboardController extends Controller
             });
 
         // 4. PIPELINE & LEADS
-        $leadsPipelineValue = (float) Lead::where('tenant_id', $tenantId)->whereNotIn('stage', ['WON', 'LOST'])->sum('estimated_value');
-        $activeLeadsCount = Lead::where('tenant_id', $tenantId)->whereNotIn('stage', ['WON', 'LOST'])->count();
+        $leadsStats = DB::table('leads')
+            ->where('tenant_id', $tenantId)
+            ->whereNotIn('stage', ['WON', 'LOST'])
+            ->selectRaw('COUNT(*) as active_count, COALESCE(SUM(estimated_value), 0) as pipeline_value')
+            ->first();
+        $leadsPipelineValue = (float) ($leadsStats->pipeline_value ?? 0);
+        $activeLeadsCount = (int) ($leadsStats->active_count ?? 0);
         $samplesInTrialCount = Sample::where('tenant_id', $tenantId)->whereIn('trial_status', ['Pending', 'Pending Evaluation', 'In Trial'])->count();
 
         // 5. TRACK SNOOZED / COMPLETED ACTIONS FOR INBOX ZERO LOGIC
@@ -119,7 +125,7 @@ class DashboardController extends Controller
         $futureTasks = FollowupTask::where('tenant_id', $tenantId)
             ->where('status', 'PENDING')
             ->whereDate('due_date', '>', Carbon::today())
-            ->get();
+            ->get(['id', 'related_entity_type', 'related_entity_id']);
 
         foreach ($futureTasks as $ft) {
             if ($ft->related_entity_type && $ft->related_entity_id) {
@@ -134,7 +140,7 @@ class DashboardController extends Controller
         $completedTodayTasks = FollowupTask::where('tenant_id', $tenantId)
             ->where('status', 'COMPLETED')
             ->whereDate('completed_at', Carbon::today())
-            ->get();
+            ->get(['id', 'related_entity_type', 'related_entity_id']);
 
         foreach ($completedTodayTasks as $ct) {
             if ($ct->related_entity_type && $ct->related_entity_id) {
@@ -267,6 +273,7 @@ class DashboardController extends Controller
             'salesOrder.customer',
             'items.salesOrderItem.product',
             'items.salesOrderItem.salesOrder.customer',
+            'lrDocument',
         ])
             ->where('tenant_id', $tenantId)
             ->whereIn('status', ['DISPATCHED', 'IN_TRANSIT'])
@@ -380,56 +387,60 @@ class DashboardController extends Controller
         $invoicesThisMonthCount = (int) ($invStats->total_count ?? 0);
         $invoicesThisMonthValue = (float) ($invStats->total_value ?? 0);
 
-        // Total documents breakdown
+        // Total documents breakdown (totalInvoicesCount reused from $invoicePulse above)
         $totalPOsCount = BusinessDocument::where('tenant_id', $tenantId)->where('document_type', 'PO')->count();
         if ($totalPOsCount === 0) {
             $totalPOsCount = SalesOrder::where('tenant_id', $tenantId)->count();
         }
-        $totalInvoicesCount = Invoice::where('tenant_id', $tenantId)->count();
         $totalLRsCount = CommercialShipment::where('tenant_id', $tenantId)->count();
 
-        // Dispatched but not invoiced
-        $dispatchedNotInvoiced = CommercialShipment::where('tenant_id', $tenantId)
-            ->whereDoesntHave('invoices')
+        // Dispatched but not invoiced (count + top 3 without hydrating all rows)
+        $dispatchedNotInvoicedQuery = CommercialShipment::where('tenant_id', $tenantId)
+            ->whereDoesntHave('invoices');
+        $dispatchedNotInvoicedCount = (clone $dispatchedNotInvoicedQuery)->count();
+        $dispatchedNotInvoiced = $dispatchedNotInvoicedQuery
             ->with(['salesOrder.customer'])
+            ->take(3)
             ->get();
-        $dispatchedNotInvoicedCount = $dispatchedNotInvoiced->count();
 
-        // Delivered but payment pending
-        $deliveredPendingPaymentCount = CommercialShipment::where('tenant_id', $tenantId)
-            ->where('status', 'DELIVERED')
-            ->whereHas('invoices', function ($q) {
-                $q->where(function ($sq) {
-                    $sq->where('balance_due', '>', 0)
-                        ->orWhere('status', '!=', 'PAID');
-                });
-            })
-            ->with('invoices.creditDebitNotes')
-            ->get()
-            ->filter(function ($shp) {
-                return $shp->invoices->contains(fn ($inv) => ! $inv->is_settled && $inv->adjusted_balance_due > 0);
+        // Delivered but payment pending (single SQL aggregate reusing $cdnAgg — zero model hydration)
+        $deliveredPendingPaymentCount = (int) DB::table('commercial_shipments as cs')
+            ->where('cs.tenant_id', $tenantId)
+            ->where('cs.status', 'DELIVERED')
+            ->whereExists(function ($q) use ($tenantId, $cdnAgg, $adjBalExpr) {
+                $q->select(DB::raw(1))
+                    ->from('invoices as inv')
+                    ->leftJoinSub($cdnAgg, 'cdn', fn ($join) => $join->on('cdn.invoice_id', '=', 'inv.id'))
+                    ->whereColumn('inv.commercial_shipment_id', 'cs.id')
+                    ->where('inv.tenant_id', $tenantId)
+                    ->whereRaw("({$adjBalExpr}) > 0");
             })
             ->count();
 
-        // Overdue & Pending Payment invoices
-        $overdueInvoices = Invoice::where('tenant_id', $tenantId)
-            ->where(function ($q) use ($today) {
+        // Overdue & Due-Within-7-Days invoices (single query, partitioned in PHP)
+        $dueCutoff = $today->copy()->addDays(7);
+        $attentionInvoices = Invoice::where('tenant_id', $tenantId)
+            ->where(function ($q) use ($dueCutoff) {
                 $q->where('status', 'OVERDUE')
-                    ->orWhere('due_date', '<', $today);
+                    ->orWhere('due_date', '<=', $dueCutoff);
+            })
+            ->where(function ($q) {
+                $q->where('status', '!=', 'PAID')
+                    ->orWhere('balance_due', '>', 0);
             })
             ->with(['customer', 'salesOrder', 'creditDebitNotes'])
             ->orderBy('due_date', 'asc')
             ->get()
             ->filter(fn ($i) => ! $i->is_settled && $i->adjusted_balance_due > 0);
+
+        $overdueInvoices = $attentionInvoices->filter(
+            fn ($i) => $i->status === 'OVERDUE' || ($i->due_date && $i->due_date->lt($today))
+        );
         $overdueInvoicesCount = $overdueInvoices->count();
 
-        // Invoices due within 7 days
-        $dueSoonInvoices = Invoice::where('tenant_id', $tenantId)
-            ->whereBetween('due_date', [$today, $today->copy()->addDays(7)])
-            ->with(['customer', 'salesOrder', 'creditDebitNotes'])
-            ->orderBy('due_date', 'asc')
-            ->get()
-            ->filter(fn ($i) => ! $i->is_settled && $i->adjusted_balance_due > 0);
+        $dueSoonInvoices = $attentionInvoices->filter(
+            fn ($i) => $i->due_date && $i->due_date->gte($today) && $i->due_date->lte($dueCutoff)
+        );
 
         // Open POs with no dispatches/shipments
         $unshippedOrders = SalesOrder::where('tenant_id', $tenantId)
@@ -535,7 +546,7 @@ class DashboardController extends Controller
         // 12. COMPREHENSIVE EXECUTIVE ANALYTICS (Cached for 60s per tenant; user KPI computed outside tenant cache)
         $analyticsService = app(DashboardAnalyticsService::class);
         $analytics = Cache::remember("dashboard_analytics_{$tenantId}", 60, function () use ($analyticsService, $tenantId) {
-            return $analyticsService->getAllAnalytics($tenantId);
+            return $analyticsService->getAllAnalytics($tenantId, [], false);
         });
 
         $userMonthlySales = ($tenantId && $user?->id)

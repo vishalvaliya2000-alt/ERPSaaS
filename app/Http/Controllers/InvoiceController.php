@@ -47,8 +47,12 @@ class InvoiceController extends Controller
         $search = trim((string) $request->query('q', ''));
         $status = strtoupper(trim((string) $request->query('status', 'ALL')));
 
-        // Aggregate KPIs across all tenant invoices (without loading items/documents)
-        $allInvoicesForMetrics = Invoice::with(['customer', 'creditDebitNotes'])
+        // Aggregate KPIs across all tenant invoices (minimal columns, lightweight customer select)
+        $allInvoicesForMetrics = Invoice::with([
+            'customer:id,public_id,company_name',
+            'creditDebitNotes:id,invoice_id,note_type,status,total_amount',
+        ])
+            ->select(['id', 'public_id', 'invoice_number', 'customer_id', 'total_amount', 'amount_received', 'balance_due', 'status', 'due_date', 'invoice_date'])
             ->orderByDesc('invoice_date')
             ->orderByDesc('id')
             ->get();
@@ -139,10 +143,17 @@ class InvoiceController extends Controller
             }
         }
 
-        // Paginated payment receipts & receipt metrics
-        $totalReceiptsCount = PaymentReceipt::count();
-        $bankCreditsCount = PaymentReceipt::where('payment_mode', '!=', 'ADVANCE_OFFSET')->count();
-        $advanceOffsetsCount = PaymentReceipt::where('payment_mode', 'ADVANCE_OFFSET')->count();
+        // Paginated payment receipts & receipt metrics (single aggregate query)
+        $receiptStats = PaymentReceipt::query()
+            ->selectRaw("
+                COUNT(*) as total_count,
+                SUM(CASE WHEN payment_mode != 'ADVANCE_OFFSET' THEN 1 ELSE 0 END) as bank_count,
+                SUM(CASE WHEN payment_mode = 'ADVANCE_OFFSET' THEN 1 ELSE 0 END) as offset_count
+            ")
+            ->first();
+        $totalReceiptsCount = (int) ($receiptStats->total_count ?? 0);
+        $bankCreditsCount = (int) ($receiptStats->bank_count ?? 0);
+        $advanceOffsetsCount = (int) ($receiptStats->offset_count ?? 0);
 
         $receipts = PaymentReceipt::with(['customer', 'invoice'])
             ->orderByDesc('receipt_date')
@@ -163,8 +174,9 @@ class InvoiceController extends Controller
 
         $shipments = CommercialShipment::with([
             'salesOrder.customer',
+            'salesOrder.paymentReceipts',
             'items.salesOrderItem.product',
-            'items.salesOrderItem.salesOrder',
+            'items.salesOrderItem.salesOrder.paymentReceipts',
             'items.invoiceItems',
             'invoices',
         ])

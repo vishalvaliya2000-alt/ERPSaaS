@@ -51,13 +51,18 @@ class ShipmentController extends Controller
             $resolvedCustomer = $this->resolveCustomerFromInput($customerFilterRaw, $tenantId);
         }
 
-        // Accurate status counts across tenant shipments
+        // Accurate status counts across tenant shipments (single GROUP BY query)
+        $rawStatusCounts = CommercialShipment::query()
+            ->selectRaw('status, COUNT(*) as cnt')
+            ->groupBy('status')
+            ->pluck('cnt', 'status');
+
         $statusCounts = [
-            'ALL' => CommercialShipment::count(),
-            'SCHEDULED' => CommercialShipment::where('status', 'SCHEDULED')->count(),
-            'DISPATCHED' => CommercialShipment::where('status', 'DISPATCHED')->count(),
-            'IN_TRANSIT' => CommercialShipment::where('status', 'IN_TRANSIT')->count(),
-            'DELIVERED' => CommercialShipment::where('status', 'DELIVERED')->count(),
+            'ALL' => (int) $rawStatusCounts->sum(),
+            'SCHEDULED' => (int) ($rawStatusCounts['SCHEDULED'] ?? 0),
+            'DISPATCHED' => (int) ($rawStatusCounts['DISPATCHED'] ?? 0),
+            'IN_TRANSIT' => (int) ($rawStatusCounts['IN_TRANSIT'] ?? 0),
+            'DELIVERED' => (int) ($rawStatusCounts['DELIVERED'] ?? 0),
         ];
 
         $query = CommercialShipment::with([

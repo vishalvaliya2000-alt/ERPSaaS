@@ -10,7 +10,6 @@ use App\Models\Lead;
 use App\Models\PaymentReceipt;
 use App\Models\Product;
 use App\Models\SalesOrder;
-use App\Models\SalesOrderItem;
 use App\Models\Sample;
 use App\Models\Tenant;
 use Carbon\Carbon;
@@ -19,10 +18,13 @@ use Illuminate\Support\Facades\Schema;
 
 class DashboardAnalyticsService
 {
+    /** @var array<string, bool> Per-request memoization for Schema::hasColumn checks */
+    protected array $columnExistsCache = [];
+
     /**
      * Get compiled analytics bundle for initial hydration or API responses
      */
-    public function getAllAnalytics(?int $tenantId = null, array $filters = []): array
+    public function getAllAnalytics(?int $tenantId = null, array $filters = [], bool $includeUserSummary = true): array
     {
         $tenantId = $tenantId ?: TenantManager::getTenantId();
 
@@ -39,10 +41,14 @@ class DashboardAnalyticsService
         $receivablesAging = $this->getReceivablesAging($tenantId);
         $operationalStatus = $this->getOperationalStatus($tenantId);
         $filterOptions = $this->getFilterOptions($tenantId);
-        $userId = auth()->id();
-        $userMonthlySales = $userId
-            ? $this->getUserMonthlySalesSummary($tenantId, (int) $userId)
-            : $this->emptyUserMonthlySalesSummary($tenantId);
+
+        $userMonthlySales = null;
+        if ($includeUserSummary) {
+            $userId = auth()->id();
+            $userMonthlySales = $userId
+                ? $this->getUserMonthlySalesSummary($tenantId, (int) $userId)
+                : $this->emptyUserMonthlySalesSummary($tenantId);
+        }
 
         return [
             'date_range' => [
@@ -158,7 +164,7 @@ class DashboardAnalyticsService
 
         $currencySymbol = (string) (Tenant::whereKey($tenantId)->value('currency_symbol') ?: '₹');
 
-        if (! Schema::hasColumn('invoices', 'salesperson_id')) {
+        if (! $this->hasColumnCached('invoices', 'salesperson_id')) {
             return $this->emptyUserMonthlySalesSummary($tenantId, $periodLabel, $elapsedMonths, $currencySymbol);
         }
 
@@ -270,22 +276,30 @@ class DashboardAnalyticsService
             $momGrowth = 100;
         }
 
-        // 3. Outstanding Receivables (AR)
-        $invoices = Invoice::where('tenant_id', $tenantId)
-            ->with(['creditNotes', 'debitNotes'])
-            ->get();
-        $outstandingAR = 0.00;
-        $overdueAR = 0.00;
+        // 3. Outstanding Receivables (AR) — single SQL aggregate with credit/debit note join (zero model hydration)
+        $cdnAgg = DB::table('credit_debit_notes')
+            ->where('tenant_id', $tenantId)
+            ->where('status', '!=', 'CANCELLED')
+            ->selectRaw("
+                invoice_id,
+                COALESCE(SUM(CASE WHEN note_type IN ('CREDIT_NOTE', 'CREDIT') THEN total_amount ELSE 0 END), 0) as credits,
+                COALESCE(SUM(CASE WHEN note_type IN ('DEBIT_NOTE', 'DEBIT') THEN total_amount ELSE 0 END), 0) as debits
+            ")
+            ->groupBy('invoice_id');
+        $adjTotalExpr = 'CASE WHEN (inv.total_amount + COALESCE(cdn.debits, 0) - COALESCE(cdn.credits, 0)) > 0 THEN (inv.total_amount + COALESCE(cdn.debits, 0) - COALESCE(cdn.credits, 0)) ELSE 0 END';
+        $adjBalExpr = "CASE WHEN (({$adjTotalExpr}) - COALESCE(inv.amount_received, 0)) > 0 THEN (({$adjTotalExpr}) - COALESCE(inv.amount_received, 0)) ELSE 0 END";
         $nowDate = $now->toDateString();
-        foreach ($invoices as $inv) {
-            $adjBal = $inv->adjusted_balance_due;
-            $outstandingAR += $adjBal;
-            if ($adjBal > 0.00 && $inv->due_date && $inv->due_date->toDateString() < $nowDate) {
-                $overdueAR += $adjBal;
-            }
-        }
-        $outstandingAR = round($outstandingAR, 2);
-        $overdueAR = round($overdueAR, 2);
+
+        $arRow = DB::table('invoices as inv')
+            ->leftJoinSub($cdnAgg, 'cdn', fn ($join) => $join->on('cdn.invoice_id', '=', 'inv.id'))
+            ->where('inv.tenant_id', $tenantId)
+            ->selectRaw("
+                COALESCE(SUM({$adjBalExpr}), 0) as outstanding_ar,
+                COALESCE(SUM(CASE WHEN ({$adjBalExpr}) > 0 AND inv.due_date IS NOT NULL AND DATE(inv.due_date) < ? THEN ({$adjBalExpr}) ELSE 0 END), 0) as overdue_ar
+            ", [$nowDate])
+            ->first();
+        $outstandingAR = round((float) ($arRow->outstanding_ar ?? 0), 2);
+        $overdueAR = round((float) ($arRow->overdue_ar ?? 0), 2);
 
         // 4. Total Collections (Bank Receipts - Exclude internal advance offsets to prevent double-counting)
         $rcpQuery = PaymentReceipt::where('tenant_id', $tenantId)
@@ -303,27 +317,36 @@ class DashboardAnalyticsService
             ->sum('amount_received');
         $collectionRate = $allTimeSales > 0 ? round(($allTimeCollections / $allTimeSales) * 100, 1) : 0;
 
-        // 5. Active Sales Orders / Open Commitments
-        $activeOrdersQuery = SalesOrder::where('tenant_id', $tenantId)
+        // 5. Active Sales Orders / Open Commitments (consolidated SQL aggregates)
+        $activeOrdersQuery = DB::table('sales_orders')
+            ->where('tenant_id', $tenantId)
             ->whereIn('status', ['PENDING', 'CONFIRMED', 'PARTIALLY_DISPATCHED', 'IN_PRODUCTION']);
         if ($resolvedCustomerId !== null) {
             $activeOrdersQuery->where('customer_id', $resolvedCustomerId);
         }
-        $activeOrdersCount = $activeOrdersQuery->count();
-        $activeOrdersValue = (float) $activeOrdersQuery->sum('total_amount');
+        $activeOrdersRow = $activeOrdersQuery
+            ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(total_amount), 0) as val')
+            ->first();
+        $activeOrdersCount = (int) ($activeOrdersRow->cnt ?? 0);
+        $activeOrdersValue = (float) ($activeOrdersRow->val ?? 0);
 
-        // Open items & pending qty
-        $openOrderLines = SalesOrderItem::where('tenant_id', $tenantId)
+        // Open items & pending qty (single query)
+        $openItemsRow = DB::table('sales_order_items')
+            ->where('tenant_id', $tenantId)
             ->whereIn('status', ['PENDING', 'PARTIAL'])
-            ->count();
-        $pendingDispatchQty = (float) SalesOrderItem::where('tenant_id', $tenantId)
-            ->whereIn('status', ['PENDING', 'PARTIAL'])
-            ->sum('balance_qty');
+            ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(balance_qty), 0) as qty')
+            ->first();
+        $openOrderLines = (int) ($openItemsRow->cnt ?? 0);
+        $pendingDispatchQty = (float) ($openItemsRow->qty ?? 0);
 
-        // 6. Active Leads & Pipeline
-        $leadsQuery = Lead::where('tenant_id', $tenantId)->whereNotIn('stage', ['WON', 'LOST']);
-        $activeLeadsCount = $leadsQuery->count();
-        $pipelineValue = (float) $leadsQuery->sum('estimated_value');
+        // 6. Active Leads & Pipeline (single query)
+        $leadsRow = DB::table('leads')
+            ->where('tenant_id', $tenantId)
+            ->whereNotIn('stage', ['WON', 'LOST'])
+            ->selectRaw('COUNT(*) as cnt, COALESCE(SUM(estimated_value), 0) as val')
+            ->first();
+        $activeLeadsCount = (int) ($leadsRow->cnt ?? 0);
+        $pipelineValue = (float) ($leadsRow->val ?? 0);
         $samplesInTrial = Sample::where('tenant_id', $tenantId)
             ->whereIn('trial_status', ['Pending', 'Pending Evaluation', 'In Trial'])
             ->count();
@@ -651,12 +674,11 @@ class DashboardAnalyticsService
      */
     public function getTopCustomersBySales(int $tenantId, array $dateRange, array $filters, int $limit = 5): array
     {
-        $invQuery = Invoice::with('customer')
-            ->where('tenant_id', $tenantId);
+        $invQuery = Invoice::where('tenant_id', $tenantId);
 
         $this->applyInvoiceFilters($invQuery, $dateRange, $filters);
 
-        $invoices = $invQuery->with(['customer', 'creditNotes', 'debitNotes'])
+        $invoices = $invQuery->with(['customer:id,public_id,company_name,city', 'creditDebitNotes:id,invoice_id,note_type,status,total_amount'])
             ->get(['id', 'customer_id', 'total_amount', 'balance_due', 'amount_received']);
 
         $byCustomer = [];
@@ -875,7 +897,7 @@ class DashboardAnalyticsService
     {
         $today = Carbon::today();
 
-        $invoices = Invoice::with(['customer', 'creditNotes', 'debitNotes'])
+        $invoices = Invoice::with(['customer:id,public_id,company_name', 'creditDebitNotes:id,invoice_id,note_type,status,total_amount'])
             ->where('tenant_id', $tenantId)
             ->get(['id', 'invoice_number', 'customer_id', 'due_date', 'total_amount', 'balance_due', 'amount_received', 'status'])
             ->filter(fn ($i) => $i->adjusted_balance_due > 0);
@@ -1057,7 +1079,7 @@ class DashboardAnalyticsService
         }
 
         // 2. Customers (emit opaque public_id when present)
-        $hasCustPublicId = Schema::hasColumn('customers', 'public_id');
+        $hasCustPublicId = $this->hasColumnCached('customers', 'public_id');
         $customers = Customer::where('tenant_id', $tenantId)
             ->orderBy('company_name')
             ->get($hasCustPublicId ? ['id', 'public_id', 'company_name'] : ['id', 'company_name'])
@@ -1068,7 +1090,7 @@ class DashboardAnalyticsService
             ->toArray();
 
         // 3. Products (emit opaque public_id when present)
-        $hasProdPublicId = Schema::hasColumn('products', 'public_id');
+        $hasProdPublicId = $this->hasColumnCached('products', 'public_id');
         $products = Product::where('tenant_id', $tenantId)
             ->orderBy('product_name')
             ->get($hasProdPublicId ? ['id', 'public_id', 'product_name'] : ['id', 'product_name'])
@@ -1087,6 +1109,19 @@ class DashboardAnalyticsService
     }
 
     /**
+     * Memoized Schema::hasColumn check to prevent redundant information_schema queries.
+     */
+    protected function hasColumnCached(string $table, string $column): bool
+    {
+        $key = DB::connection()->getDriverName().'.'.$table.'.'.$column;
+        if (! array_key_exists($key, $this->columnExistsCache)) {
+            $this->columnExistsCache[$key] = Schema::hasColumn($table, $column);
+        }
+
+        return $this->columnExistsCache[$key];
+    }
+
+    /**
      * Resolve customer filter value (opaque public_id or numeric id) within tenant.
      */
     protected function resolveCustomerId(mixed $value, int $tenantId): ?int
@@ -1096,7 +1131,7 @@ class DashboardAnalyticsService
         }
 
         $strVal = (string) $value;
-        if (preg_match('/^[a-f0-9]{32}$/', $strVal) && Schema::hasColumn('customers', 'public_id')) {
+        if (preg_match('/^[a-f0-9]{32}$/', $strVal) && $this->hasColumnCached('customers', 'public_id')) {
             return Customer::where('tenant_id', $tenantId)->where('public_id', $strVal)->value('id');
         }
 
@@ -1117,7 +1152,7 @@ class DashboardAnalyticsService
         }
 
         $strVal = (string) $value;
-        if (preg_match('/^[a-f0-9]{32}$/', $strVal) && Schema::hasColumn('products', 'public_id')) {
+        if (preg_match('/^[a-f0-9]{32}$/', $strVal) && $this->hasColumnCached('products', 'public_id')) {
             return Product::where('tenant_id', $tenantId)->where('public_id', $strVal)->value('id');
         }
 

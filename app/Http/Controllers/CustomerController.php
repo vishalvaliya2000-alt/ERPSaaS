@@ -39,8 +39,8 @@ class CustomerController extends Controller
             'contacts',
             'salesOrders.items.product',
             'salesOrders.items.shipmentItems.shipment',
-            'invoices.creditNotes',
-            'invoices.debitNotes',
+            'salesOrders.paymentReceipts',
+            'invoices.creditDebitNotes',
             'paymentReceipts',
             'creditDebitNotes',
             'followups',
@@ -99,8 +99,13 @@ class CustomerController extends Controller
             $totalRevenue = (float) Invoice::sum('total_amount');
         }
 
+        $totalCustomers = $customers->total();
+        if ($search || ($stage && $stage !== 'ALL') || ($health && $health !== 'ALL')) {
+            $totalCustomers = Customer::count();
+        }
+
         $metrics = [
-            'total_customers' => Customer::count(),
+            'total_customers' => $totalCustomers,
             'total_revenue' => $totalRevenue,
             'total_outstanding' => $this->computeTenantTotalOutstanding(),
         ];
@@ -144,8 +149,6 @@ class CustomerController extends Controller
                 $q->with([
                     'items.product',
                     'receipts',
-                    'creditNotes',
-                    'debitNotes',
                     'creditDebitNotes',
                     'invoiceDocument.activeVersion',
                     'documents.activeVersion',

@@ -39,7 +39,6 @@ use App\Services\TenantManager;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
@@ -139,17 +138,17 @@ class AppServiceProvider extends ServiceProvider
 
             if ($currentUser && $currentTenant) {
                 try {
-                    if (Schema::hasColumn('notifications', 'tenant_id')) {
-                        $baseQuery = Notification::where('tenant_id', $currentTenant->id)
-                            ->where('read', false)
-                            ->where(function ($q) use ($currentUser) {
-                                $q->where('user_id', $currentUser->id)
-                                    ->orWhereNull('user_id');
-                            });
+                    $baseQuery = Notification::where('tenant_id', $currentTenant->id)
+                        ->where('read', false)
+                        ->where(function ($q) use ($currentUser) {
+                            $q->where('user_id', $currentUser->id)
+                                ->orWhereNull('user_id');
+                        });
 
-                        $unreadNotificationsCount = (int) (clone $baseQuery)->count();
-                        $unreadNotifications = $baseQuery->latest()->take(15)->get();
-                    }
+                    $unreadNotifications = (clone $baseQuery)->latest()->take(15)->get();
+                    $unreadNotificationsCount = $unreadNotifications->count() < 15
+                        ? $unreadNotifications->count()
+                        : (int) $baseQuery->count();
                 } catch (\Throwable $e) {
                     $unreadNotifications = collect();
                     $unreadNotificationsCount = 0;
