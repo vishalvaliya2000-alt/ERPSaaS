@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Traits\BelongsToTenant;
+use App\Models\Traits\HasOpaquePublicId;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -11,10 +12,11 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class SalesOrder extends Model
 {
-    use BelongsToTenant;
+    use BelongsToTenant, HasOpaquePublicId;
 
     protected $fillable = [
         'tenant_id',
+        'salesperson_id',
         'order_number',
         'po_number',
         'po_date',
@@ -44,6 +46,7 @@ class SalesOrder extends Model
         'last_revised_at' => 'datetime',
         'revision_number' => 'integer',
         'subtotal' => 'decimal:2',
+        'tax_amount' => 'decimal:2',
         'total_amount' => 'decimal:2',
         'advance_required' => 'decimal:2',
         'advance_received' => 'decimal:2',
@@ -62,6 +65,11 @@ class SalesOrder extends Model
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class, 'customer_id');
+    }
+
+    public function salesperson(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'salesperson_id');
     }
 
     public function items(): HasMany

@@ -3,17 +3,18 @@
 namespace App\Models;
 
 use App\Models\Traits\BelongsToTenant;
-
+use App\Models\Traits\HasOpaquePublicId;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Quotation extends Model
 {
-    use BelongsToTenant;
+    use BelongsToTenant, HasOpaquePublicId;
 
     protected $fillable = [
         'tenant_id',
+        'salesperson_id',
         'quotation_number',
         'customer_id',
         'lead_id',
@@ -25,6 +26,7 @@ class Quotation extends Model
         'valid_until',
         'subtotal',
         'tax_rate',
+        'gst_rate',
         'tax_amount',
         'total_amount',
         'payment_terms',
@@ -39,9 +41,15 @@ class Quotation extends Model
         'valid_until' => 'datetime',
         'subtotal' => 'decimal:2',
         'tax_rate' => 'decimal:2',
+        'gst_rate' => 'decimal:2',
         'tax_amount' => 'decimal:2',
         'total_amount' => 'decimal:2',
     ];
+
+    public function salesperson(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'salesperson_id');
+    }
 
     public function customer(): BelongsTo
     {

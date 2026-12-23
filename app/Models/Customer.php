@@ -3,20 +3,24 @@
 namespace App\Models;
 
 use App\Models\Traits\BelongsToTenant;
+use App\Models\Traits\HasOpaquePublicId;
 use App\Scopes\TenantScope;
 use App\Services\TenantManager;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Route;
 
 class Customer extends Model
 {
-    use BelongsToTenant;
+    use BelongsToTenant, HasOpaquePublicId;
 
     protected $fillable = [
         'tenant_id',
+        'salesperson_id',
         'customer_code',
         'company_name',
         'trade_name',
@@ -35,6 +39,7 @@ class Customer extends Model
         'pincode',
         'country',
         'website',
+        'logo_path',
         'notes',
         'total_revenue',
         'outstanding_amount',
@@ -115,6 +120,25 @@ class Customer extends Model
     public function setLegalNameAttribute($value): void
     {
         $this->attributes['company_name'] = $value;
+    }
+
+    public function salesperson(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'salesperson_id');
+    }
+
+    public function reorderOpportunities(): HasMany
+    {
+        return $this->hasMany(ReorderOpportunity::class, 'customer_id');
+    }
+
+    public function getLogoUrlAttribute(): ?string
+    {
+        if (empty($this->logo_path)) {
+            return null;
+        }
+
+        return Route::has('customers.logo') ? route('customers.logo', $this) : null;
     }
 
     public function contacts(): HasMany

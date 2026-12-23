@@ -2,18 +2,17 @@
 
 namespace App\Models;
 
-use Database\Factories\UserFactory;
+use App\Models\Traits\HasOpaquePublicId;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Laravel\Fortify\TwoFactorAuthenticatable;
 use Spatie\Permission\Traits\HasRoles;
 
 class User extends Authenticatable
 {
-    use HasFactory, Notifiable, TwoFactorAuthenticatable, HasRoles;
+    use HasFactory, HasOpaquePublicId, HasRoles, Notifiable, TwoFactorAuthenticatable;
 
     protected $fillable = [
         'tenant_id',
@@ -59,6 +58,7 @@ class User extends Authenticatable
     public function getFirstNameAttribute(): string
     {
         $parts = explode(' ', trim($this->name ?? 'User'));
+
         return $parts[0] ?? 'User';
     }
 
@@ -67,8 +67,9 @@ class User extends Authenticatable
         $name = trim($this->name ?? 'RD');
         $parts = explode(' ', $name);
         if (count($parts) >= 2) {
-            return strtoupper(substr($parts[0], 0, 1) . substr($parts[count($parts) - 1], 0, 1));
+            return strtoupper(substr($parts[0], 0, 1).substr($parts[count($parts) - 1], 0, 1));
         }
+
         return strtoupper(substr($name, 0, 2));
     }
 

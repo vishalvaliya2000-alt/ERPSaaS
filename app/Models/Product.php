@@ -3,13 +3,15 @@
 namespace App\Models;
 
 use App\Models\Traits\BelongsToTenant;
+use App\Models\Traits\HasOpaquePublicId;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Product extends Model
 {
-    use BelongsToTenant;
+    use BelongsToTenant, HasOpaquePublicId;
 
     protected $fillable = [
         'tenant_id',
@@ -19,6 +21,7 @@ class Product extends Model
         'uom',
         'standard_rate',
         'standard_cost',
+        'tax_rate_percent',
         'hsn_code',
         'min_order_qty',
         'packaging',
@@ -30,14 +33,10 @@ class Product extends Model
     protected $casts = [
         'standard_rate' => 'decimal:2',
         'standard_cost' => 'decimal:2',
+        'tax_rate_percent' => 'decimal:2',
         'min_order_qty' => 'decimal:2',
         'is_active' => 'boolean',
     ];
-
-    public function getTaxRatePercentAttribute(): float
-    {
-        return 5.00;
-    }
 
     // Accessor / Mutator Aliases for smooth UI compatibility
     public function getCurrentRatePerKgAttribute(): float
@@ -97,7 +96,7 @@ class Product extends Model
             ->orderByDesc('created_at');
     }
 
-    public function primaryPhoto(): \Illuminate\Database\Eloquent\Relations\HasOne
+    public function primaryPhoto(): HasOne
     {
         return $this->hasOne(ProductDocument::class, 'product_id')
             ->where('document_type', ProductDocument::TYPE_PHOTO)
@@ -120,7 +119,7 @@ class Product extends Model
 
         // Check if any COA is expired
         $coaExpired = $docs->where('document_type', ProductDocument::TYPE_COA)
-            ->filter(fn($d) => $d->is_expired)
+            ->filter(fn ($d) => $d->is_expired)
             ->isNotEmpty();
 
         return [

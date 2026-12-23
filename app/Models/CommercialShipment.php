@@ -3,16 +3,17 @@
 namespace App\Models;
 
 use App\Models\Traits\BelongsToTenant;
-use App\Services\TransporterTrackingService;
+use App\Models\Traits\HasOpaquePublicId;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Route;
 
 class CommercialShipment extends Model
 {
-    use BelongsToTenant;
+    use BelongsToTenant, HasOpaquePublicId;
 
     protected $fillable = [
         'tenant_id',
@@ -20,6 +21,7 @@ class CommercialShipment extends Model
         'sales_order_id',
         'shipment_date',
         'transporter',
+        'transporter_id',
         'lr_number',
         'vehicle_number',
         'destination',
@@ -52,6 +54,16 @@ class CommercialShipment extends Model
     public function salesOrder(): BelongsTo
     {
         return $this->belongsTo(SalesOrder::class, 'sales_order_id');
+    }
+
+    public function transporterAccount(): BelongsTo
+    {
+        return $this->belongsTo(Transporter::class, 'transporter_id');
+    }
+
+    public function payments(): HasMany
+    {
+        return $this->hasMany(TransporterPayment::class, 'commercial_shipment_id');
     }
 
     public function items(): HasMany
@@ -144,19 +156,22 @@ class CommercialShipment extends Model
 
     public function getLrUrlAttribute(): ?string
     {
-        if (! empty($this->proof_document_url)) {
-            if (str_starts_with($this->proof_document_url, 'http')) {
-                return $this->proof_document_url;
-            }
+        $hasLr = ! empty($this->proof_document_url)
+            || ($this->relationLoaded('lrDocument') ? $this->lrDocument !== null : $this->lrDocument()->exists());
 
-            return asset('storage/'.$this->proof_document_url);
+        if (! $hasLr) {
+            return null;
+        }
+
+        if (Route::has('shipments.lr')) {
+            return route('shipments.lr', $this);
+        }
+
+        $lrDoc = $this->relationLoaded('lrDocument') ? $this->lrDocument : $this->lrDocument()->first();
+        if ($lrDoc) {
+            return route('documents.preview', $lrDoc);
         }
 
         return null;
-    }
-
-    public function getTrackingUrlAttribute(): ?string
-    {
-        return TransporterTrackingService::getTrackingUrl($this->transporter, $this->lr_number);
     }
 }

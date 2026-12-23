@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Models\Traits\BelongsToTenant;
+use App\Models\Traits\HasOpaquePublicId;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -10,12 +11,13 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class BusinessDocument extends Model
 {
-    use BelongsToTenant;
+    use BelongsToTenant, HasOpaquePublicId;
 
     protected $fillable = [
         'tenant_id',
         'document_type',
         'document_number',
+        'title',
         'document_date',
         'due_date',
         'customer_id',
@@ -87,12 +89,12 @@ class BusinessDocument extends Model
 
     public function getDownloadUrlAttribute(): string
     {
-        return route('documents.download', $this->id);
+        return route('documents.download', $this);
     }
 
     public function getPreviewUrlAttribute(): string
     {
-        return route('documents.preview', $this->id);
+        return route('documents.preview', $this);
     }
 
     public function getTypeLabelAttribute(): string
@@ -101,6 +103,7 @@ class BusinessDocument extends Model
             'PO' => 'Purchase Order',
             'INVOICE' => 'Tax Invoice',
             'LR' => 'Transport LR',
+            'CLIENT_DOC' => 'Client Document',
             default => 'Business Document',
         };
     }
@@ -111,6 +114,7 @@ class BusinessDocument extends Model
             'PO' => 'bg-blue-50 text-blue-800 border-blue-200',
             'INVOICE' => 'bg-emerald-50 text-emerald-800 border-emerald-200',
             'LR' => 'bg-purple-50 text-purple-800 border-purple-200',
+            'CLIENT_DOC' => 'bg-amber-50 text-amber-800 border-amber-200',
             default => 'bg-neutral-100 text-neutral-800 border-neutral-200',
         };
     }

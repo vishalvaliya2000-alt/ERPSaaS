@@ -3,19 +3,23 @@
 namespace App\Models;
 
 use App\Models\Traits\BelongsToTenant;
+use App\Models\Traits\HasOpaquePublicId;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class CreditDebitNote extends Model
 {
-    use BelongsToTenant;
+    use BelongsToTenant, HasOpaquePublicId;
 
     public const TYPE_CREDIT = 'CREDIT_NOTE';
+
     public const TYPE_DEBIT = 'DEBIT_NOTE';
 
     public const STATUS_ISSUED = 'ISSUED';
+
     public const STATUS_ACTIVE = 'ACTIVE';
+
     public const STATUS_CANCELLED = 'CANCELLED';
 
     public const REASONS = [
