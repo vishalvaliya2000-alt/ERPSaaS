@@ -1,6 +1,8 @@
 @props([
     'placeholder' => 'Search records...',
     'model' => null,
+    'name' => null,
+    'value' => null,
 ])
 
 <div class="relative w-full max-w-md">
@@ -11,6 +13,8 @@
     </div>
     <input
         type="search"
+        @if($name) name="{{ $name }}" @endif
+        @if($value !== null) value="{{ $value }}" @endif
         @if($model) x-model="{{ $model }}" @endif
         placeholder="{{ $placeholder }}"
         {{ $attributes->merge([

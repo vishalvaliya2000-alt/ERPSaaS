@@ -174,7 +174,7 @@
                         </div>
                         <div class="space-y-1 mt-1">
                             @foreach($results['customers'] as $customer)
-                            <a href="{{ route('customers.index') }}" wire:navigate wire:click="close"
+                            <a href="{{ route('customers.show', $customer) }}" wire:navigate wire:click="close"
                                class="flex items-center justify-between p-2.5 rounded-2xl hover:bg-[#F5F6F8] transition-colors group">
                                 <div class="flex items-center gap-3">
                                     <span class="font-bold text-xs text-neutral-900 group-hover:text-blue-600">{{ $customer->company_name }}</span>

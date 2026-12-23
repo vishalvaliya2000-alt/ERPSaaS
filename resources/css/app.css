@@ -2,8 +2,136 @@
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
 @source '../../storage/framework/views/*.php';
+@source '../views/**/*.blade.php';
+@source '../../app/**/*.php';
 
 @theme {
-    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+    --breakpoint-xs: 420px;
+
+    --font-sans: 'Outfit', 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-display: 'Outfit', 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+    --font-outfit: 'Outfit', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+    --color-erpsaa-dark: #091315;
+    --color-erpsaa-dark-surface: #112225;
+    --color-erpsaa-lime: #D7FF53;
+    --color-erpsaa-lime-hover: #C8F043;
+    --color-erpsaa-lime-faded: #F3FED4;
+    --color-erpsaa-canvas: #F5F6F8;
+    --color-erpsaa-border: #E2E6E8;
+
+    --color-brand: #091315;
+    --color-brand-accent: #D7FF53;
+    --color-brand-50: #F3FED4;
+    --color-brand-500: #D7FF53;
+    --color-brand-600: #C8F043;
+    --color-brand-900: #091315;
+
+    --color-neutral-850: #112225;
+    --color-neutral-950: #091315;
+}
+
+:root {
+    --brand-primary: #091315;
+    --brand-accent: #D7FF53;
+}
+
+[x-cloak] {
+    display: none !important;
+}
+
+/* Safe area insets for mobile, flip phones, and foldables */
+.pb-safe {
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}
+
+.pt-safe {
+    padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
+}
+
+.touch-scroll {
+    -webkit-overflow-scrolling: touch;
+}
+
+/* Scrollbar polish */
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #cbd5e1;
+    border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: #94a3b8;
+}
+
+::selection {
+    background-color: #D7FF53;
+    color: #091315;
+}
+
+/* Livewire Navigate Electric Lime Top Progress Bar */
+[wire\:loading-bar],
+.livewire-progress-bar {
+    height: 3px !important;
+    background: #D7FF53 !important;
+}
+
+/* Global Top Async Progress Bar */
+#vertix-top-progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 3px;
+    width: 0%;
+    background: linear-gradient(90deg, #091315 0%, #D7FF53 50%, #C8F043 100%);
+    z-index: 999999;
+    opacity: 0;
+    pointer-events: none;
+    transition: width 240ms ease, opacity 180ms ease;
+}
+
+#vertix-top-progress.is-active {
+    opacity: 1;
+}
+
+@keyframes shimmer {
+    0% {
+        background-position: -200% 0;
+    }
+    100% {
+        background-position: 200% 0;
+    }
+}
+
+.skeleton-shimmer {
+    background: linear-gradient(90deg, #f1f5f9 25%, #e2e8f0 50%, #f1f5f9 75%);
+    background-size: 200% 100%;
+    animation: shimmer 1.5s infinite;
+}
+
+.vertix-submit-spinner {
+    display: inline-block;
+    width: 0.875rem;
+    height: 0.875rem;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 9999px;
+    animation: vertix-spin 0.65s linear infinite;
+    vertical-align: middle;
+}
+
+@keyframes vertix-spin {
+    to {
+        transform: rotate(360deg);
+    }
 }

@@ -6,11 +6,11 @@
 <div class="space-y-6" x-data="{ recovery: false }">
 
     <!-- Header & Instructions -->
-    <div class="text-center space-y-1">
-        <div class="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-neutral-100 text-[#f53003] text-lg mb-1">
+    <div class="text-center space-y-1.5">
+        <div class="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-[#091315] text-[#D7FF53] text-lg mb-1 shadow-xs border border-neutral-800">
             🔐
         </div>
-        <h2 class="text-2xl font-bold text-neutral-900 tracking-tight">Two-Factor Authentication</h2>
+        <h2 class="text-2xl font-black text-neutral-900 tracking-tight font-display">Two-Factor Authentication</h2>
         <p class="text-xs text-neutral-500 max-w-xs mx-auto" x-show="!recovery">
             Please confirm access to your account by entering the authentication code provided by your authenticator application.
         </p>
@@ -21,19 +21,17 @@
 
     <!-- Validation Errors -->
     @if ($errors->any())
-        <div class="p-3.5 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 space-y-1">
-            <p class="font-bold flex items-center gap-1.5">
-                <span>⚠️</span> Verification Error:
-            </p>
-            <ul class="list-disc list-inside text-[11px] pl-1 space-y-0.5">
+        <x-alert type="error" title="Verification Error">
+            <ul class="list-disc list-inside text-[11px] space-y-0.5 mt-1">
                 @foreach ($errors->all() as $error)
                     <li>{{ $error }}</li>
                 @endforeach
             </ul>
-        </div>
+        </x-alert>
     @endif
 
-    <form method="POST" action="{{ route('two-factor.login') }}" class="space-y-4 text-xs">
+    <form method="POST" action="{{ route('two-factor.login') }}" class="space-y-4 text-xs"
+        x-data="vertixFormSubmit()" @submit="onSubmit($event)">
         @csrf
 
         <!-- 6-digit TOTP Code -->
@@ -50,7 +48,7 @@
                 autofocus
                 autocomplete="one-time-code"
                 placeholder="000000"
-                class="w-full px-3.5 py-3 bg-white border border-neutral-300 rounded-xl text-neutral-900 placeholder-neutral-300 focus:outline-hidden focus:ring-2 focus:ring-[#f53003] focus:border-[#f53003] text-center font-mono text-xl tracking-[0.4em] font-bold"
+                class="w-full px-3.5 py-3 bg-white border border-neutral-300 rounded-xl text-neutral-900 placeholder-neutral-300 focus:outline-hidden focus:ring-2 focus:ring-[#091315] focus:border-[#091315] text-center font-mono text-xl tracking-[0.4em] font-bold"
             >
         </div>
 
@@ -66,24 +64,21 @@
                 x-ref="recovery_code"
                 autocomplete="one-time-code"
                 placeholder="abcdef1234-..."
-                class="w-full px-3.5 py-2.5 bg-white border border-neutral-300 rounded-xl text-neutral-900 placeholder-neutral-400 focus:outline-hidden focus:ring-2 focus:ring-[#f53003] focus:border-[#f53003] text-center font-mono text-sm"
+                class="w-full px-3.5 py-2.5 bg-white border border-neutral-300 rounded-xl text-neutral-900 placeholder-neutral-400 focus:outline-hidden focus:ring-2 focus:ring-[#091315] focus:border-[#091315] text-center font-mono text-sm"
             >
         </div>
 
         <!-- Submit Button -->
-        <button
-            type="submit"
-            class="w-full py-3 px-4 rounded-xl bg-[#f53003] hover:bg-[#c42602] active:scale-[0.99] text-white font-bold text-sm shadow-md shadow-[#f53003]/20 transition-all cursor-pointer flex items-center justify-center gap-2"
-        >
-            <span>Verify & Continue</span>
-            <span>→</span>
-        </button>
+        <x-button type="submit" variant="obsidian" size="lg" class="w-full shadow-md" x-bind:disabled="isSubmitting">
+            <span x-show="isSubmitting" x-cloak class="vertix-submit-spinner"></span>
+            <span x-text="isSubmitting ? 'Verifying...' : 'Verify & Continue →'">Verify & Continue →</span>
+        </x-button>
 
         <!-- Toggle Recovery Option -->
         <div class="pt-2 text-center">
             <button
                 type="button"
-                class="text-xs text-neutral-600 hover:text-[#f53003] font-semibold underline cursor-pointer"
+                class="text-xs text-neutral-600 hover:text-[#091315] font-semibold underline cursor-pointer"
                 @click="recovery = !recovery; $nextTick(() => { if (recovery) { $refs.recovery_code.focus(); } else { $refs.code.focus(); } })"
             >
                 <span x-show="!recovery">Use an emergency recovery code</span>
@@ -96,7 +91,7 @@
     <div class="pt-4 border-t border-neutral-100 text-center">
         <form method="POST" action="{{ route('logout') }}">
             @csrf
-            <button type="submit" class="text-xs text-neutral-400 hover:text-neutral-600 cursor-pointer">
+            <button type="submit" class="text-xs text-neutral-400 hover:text-neutral-700 font-medium cursor-pointer">
                 Cancel and back to sign in
             </button>
         </form>

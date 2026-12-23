@@ -1,4 +1,4 @@
-﻿@extends('layouts.guest')
+@extends('layouts.guest')
 
 @section('title', 'Reset Password')
 
@@ -22,7 +22,7 @@
         </x-alert>
     @endif
 
-    <form method="POST" action="{{ route('password.update') }}" class="space-y-4 text-xs" x-data="{ showPassword: false }">
+    <form method="POST" action="{{ route('password.update') }}" class="space-y-4 text-xs" x-data="{ showPassword: false, ...vertixFormSubmit() }" @submit="onSubmit($event)">
         @csrf
         
         <input type="hidden" name="token" value="{{ $request->route('token') }}">
@@ -89,8 +89,10 @@
                 variant="obsidian"
                 size="lg"
                 class="w-full shadow-md"
+                x-bind:disabled="isSubmitting"
             >
-                <span>Reset Password &rarr;</span>
+                <span x-show="isSubmitting" x-cloak class="vertix-submit-spinner"></span>
+                <span x-text="isSubmitting ? 'Resetting...' : 'Reset Password →'">Reset Password &rarr;</span>
             </x-button>
         </div>
     </form>

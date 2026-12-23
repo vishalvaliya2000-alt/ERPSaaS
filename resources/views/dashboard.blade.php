@@ -33,12 +33,36 @@
 
             <!-- Quick Action Hub (Pill-centric) -->
             <div class="flex items-center gap-2 sm:gap-2.5 shrink-0 flex-wrap">
-                <a href="{{ route('invoices.index') }}"
+                @php
+                    $dashMySales = $userMonthlySales ?? ($analytics['user_monthly_sales'] ?? []);
+                    $dashMyPeriod = $dashMySales['period_label'] ?? ('FY ' . ($analytics['filter_options']['current_fy'] ?? 'Current'));
+                    $dashMyActive = (int) ($dashMySales['active_months'] ?? 0);
+                    $dashMyElapsed = (int) ($dashMySales['elapsed_months'] ?? 0);
+                    $dashMyTotal = (float) ($dashMySales['total_sales'] ?? 0);
+                    $dashMyAvg = (float) ($dashMySales['average_monthly_sales'] ?? 0);
+                    $dashMyHasData = (bool) ($dashMySales['has_sufficient_data'] ?? ($dashMyActive > 0 && $dashMyTotal > 0));
+                @endphp
+                <div class="px-3.5 py-2 rounded-2xl bg-[#F5F6F8] border border-neutral-200/80 text-left">
+                    <div class="flex items-center gap-1.5">
+                        <span class="text-[10px] font-mono font-bold uppercase tracking-wider text-neutral-500">My Avg Monthly Sales</span>
+                        <span class="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded-full bg-white border border-neutral-200 text-neutral-700">{{ $dashMyPeriod }}</span>
+                    </div>
+                    <div class="flex items-baseline gap-2 mt-0.5">
+                        @if($dashMyHasData && $dashMyActive > 0 && $dashMyTotal > 0)
+                            <span class="text-sm font-black font-display text-[#091315]">{{ formatINR($dashMyAvg) }}</span>
+                            <span class="text-[10px] font-mono text-neutral-500">{{ $dashMyActive }}/{{ $dashMyElapsed }} mos</span>
+                        @else
+                            <span class="text-sm font-black font-display text-neutral-500">{{ formatINR(0) }}</span>
+                            <span class="text-[10px] font-mono text-amber-700 font-bold">Insufficient data · {{ $dashMyActive }}/{{ $dashMyElapsed }} mos</span>
+                        @endif
+                    </div>
+                </div>
+                <a href="{{ route('invoices.index') }}" wire:navigate
                     class="px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-full bg-white hover:bg-neutral-50 text-neutral-800 font-bold text-xs border border-neutral-200/80 transition-all flex items-center gap-1.5 shadow-2xs">
                     <span>💰</span>
                     <span>Ledger</span>
                 </a>
-                <a href="{{ route('shipments.index') }}"
+                <a href="{{ route('shipments.index') }}" wire:navigate
                     class="px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-full bg-white hover:bg-neutral-50 text-neutral-800 font-bold text-xs border border-neutral-200/80 transition-all flex items-center gap-1.5 shadow-2xs">
                     <span>🚚</span>
                     <span>Dispatches</span>
@@ -210,7 +234,12 @@
     <!-- ========================================================================= -->
     <!-- 4. VISUAL BI ANALYTICS: ROW 1 (Monthly Performance & Yearly Growth) -->
     <!-- ========================================================================= -->
-    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+    <div x-show="isLoading" x-cloak class="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-[#091315] text-[#D7FF53] text-xs font-bold font-mono w-fit shadow-xs">
+        <span class="vertix-submit-spinner"></span>
+        <span>Refreshing Analytics Charts...</span>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6" :class="isLoading ? 'opacity-60 transition-opacity' : ''">
 
         <!-- Chart 1: Monthly Sales Spline Chart (7 Columns) -->
         <div
@@ -542,8 +571,8 @@
 
             <!-- Customer Ranked Cards -->
             <div class="space-y-3 flex-1 pt-1">
-                <template x-for="(cust, idx) in analytics.top_customers.items" :key="cust.customer_id">
-                    <a :href="'/customers/' + cust.customer_id"
+                <template x-for="(cust, idx) in analytics.top_customers.items" :key="cust.public_id || cust.customer_id">
+                    <a :href="cust.customer_url || cust.url || (cust.public_id ? '/customers/' + cust.public_id : (cust.customer_id && String(cust.customer_id).length === 32 ? '/customers/' + cust.customer_id : '{{ route('customers.index') }}'))"
                         class="p-4 bg-[#F5F6F8] hover:bg-white rounded-2xl border border-neutral-200/60 hover:border-neutral-300 hover:shadow-2xs transition-all block space-y-2.5 group">
                         <div class="flex items-center justify-between">
                             <div class="flex items-center gap-2 min-w-0">
@@ -957,21 +986,18 @@
                         </p>
                     </div>
 
-                    <div class="flex items-center gap-1.5 shrink-0">
-                        @if(!empty($shp['tracking_url']))
-                        <button type="button"
-                            @click="openLiveTracking({{ $shp['shipment_id'] }}, '{{ $shp['lr_number'] }}', '{{ addslashes($shp['transporter']) }}')"
-                            class="px-3 py-1.5 rounded-full bg-neutral-100 hover:bg-neutral-200 border border-neutral-300/80 text-neutral-800 font-bold text-[11px] transition-colors flex items-center gap-1 shadow-2xs cursor-pointer active:scale-95"
-                            title="View live shipment tracking details inside ERP">
-                            <span>📍</span>
-                            <span>Track</span>
-                        </button>
+                    <div class="flex items-center gap-1.5 shrink-0 flex-wrap">
+                        @if(!empty($shp['lr_url']))
+                        <a href="{{ $shp['lr_url'] }}" target="_blank" rel="noopener noreferrer"
+                            class="px-3 py-1.5 rounded-full bg-white hover:bg-neutral-50 border border-neutral-200/80 text-neutral-800 font-bold text-[11px] transition-colors shadow-2xs">
+                            📄 View LR
+                        </a>
                         @endif
                         <button type="button" @click="openWhatsAppDrawer(@js($shp))"
                             class="px-3 py-1.5 rounded-full bg-white border border-neutral-200/80 text-neutral-800 hover:bg-neutral-50 font-bold text-[11px] transition-colors cursor-pointer shadow-2xs">
                             💬 Send LR
                         </button>
-                        <form action="{{ route('shipments.status', $shp['shipment_id']) }}" method="POST"
+                        <form action="{{ $shp['status_url'] ?? route('shipments.status', $shp['public_id'] ?? $shp['shipment_public_id'] ?? $shp['shipment_id']) }}" method="POST"
                             class="inline-block"
                             onsubmit="return confirm('Confirm LR {{ $shp['lr_number'] }} delivered to destination?');">
                             @csrf
@@ -1057,7 +1083,7 @@
                         class="text-neutral-400 hover:text-white cursor-pointer">✕</button>
                 </div>
 
-                <form :action="'/tasks/' + taskData.id + '/complete'" method="POST" class="p-5 space-y-4">
+                <form :action="taskData.completeUrl || ('/tasks/' + (taskData.publicId || taskData.id) + '/complete')" method="POST" class="p-5 space-y-4">
                     @csrf
                     <div class="p-3.5 bg-[#F5F6F8] rounded-2xl border border-neutral-200/80 text-xs text-neutral-800">
                         <span class="font-bold block mb-0.5 text-neutral-900">Task Context:</span>
@@ -1293,6 +1319,8 @@
             },
             taskData: {
                 id: '',
+                publicId: '',
+                completeUrl: '',
                 customerName: '',
                 reason: ''
             },
@@ -1786,6 +1814,8 @@
             openCompleteModal(item) {
                 this.taskData = {
                     id: item.task_id || item.id,
+                    publicId: item.task_public_id || item.public_id || '',
+                    completeUrl: item.complete_url || '',
                     customerName: item.customer_name || item.title,
                     reason: item.title || item.next_action
                 };
@@ -1793,13 +1823,14 @@
             },
 
             async quickSnooze(item, days) {
-                const id = item.task_id || item.id;
+                const token = item.task_public_id || item.public_id || item.task_id || item.id;
+                const completeUrl = item.complete_url || `/tasks/${token}/complete`;
                 const date = new Date();
                 date.setDate(date.getDate() + days);
                 const dateStr = date.toISOString().split('T')[0];
 
                 try {
-                    const res = await fetch(`/tasks/${id}/complete`, {
+                    const res = await fetch(completeUrl, {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',

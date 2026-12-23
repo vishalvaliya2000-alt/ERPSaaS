@@ -5,6 +5,7 @@
     'href' => null,
     'disabled' => false,
     'icon' => null,
+    'loading' => false,
 ])
 
 @php
@@ -18,7 +19,7 @@
     };
 
     $variantClasses = match($variant) {
-        'primary' => 'bg-[#D7FF53] hover:bg-[#C8F043] text-[#091315] font-extrabold shadow-sm hover:shadow border border-[#D7FF53]/30',
+        'primary' => 'bg-[#D7FF53] hover:bg-[#C8F043] text-[#091315] font-extrabold shadow-sm hover:shadow border border-[#C8F043]/60',
         'obsidian' => 'bg-[#091315] hover:bg-black text-[#D7FF53] font-extrabold shadow-sm border border-neutral-800',
         'secondary' => 'bg-[#F5F6F8] hover:bg-neutral-200/70 text-neutral-800 border border-neutral-200/80 font-semibold',
         'outline' => 'bg-white hover:bg-neutral-50 text-neutral-700 border border-neutral-300 font-semibold shadow-2xs',
@@ -28,8 +29,8 @@
         default => 'bg-[#D7FF53] hover:bg-[#C8F043] text-[#091315] font-extrabold',
     };
 
-    if ($disabled) {
-        $variantClasses .= ' opacity-50 cursor-not-allowed pointer-events-none';
+    if ($disabled || $loading) {
+        $variantClasses .= ' opacity-60 cursor-not-allowed pointer-events-none';
     }
 
     $classes = "{$baseClasses} {$sizeClasses} {$variantClasses}";
@@ -43,8 +44,10 @@
         {{ $slot }}
     </a>
 @else
-    <button type="{{ $type }}" {{ $disabled ? 'disabled' : '' }} {{ $attributes->merge(['class' => $classes]) }}>
-        @if ($icon)
+    <button type="{{ $type }}" {{ ($disabled || $loading) ? 'disabled' : '' }} {{ $attributes->merge(['class' => $classes]) }}>
+        @if ($loading)
+            <span class="vertix-submit-spinner shrink-0" aria-hidden="true"></span>
+        @elseif ($icon)
             <span class="shrink-0">{!! $icon !!}</span>
         @endif
         {{ $slot }}

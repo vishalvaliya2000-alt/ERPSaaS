@@ -20,63 +20,17 @@
         href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
         rel="stylesheet">
 
-    <!-- Tailwind CSS CDN -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    screens: {
-                        'xs': '420px',
-                    },
-                    fontFamily: {
-                        sans: ['"Outfit"', '"Plus Jakarta Sans"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-                        display: ['"Outfit"', 'sans-serif'],
-                        mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
-                    },
-                    colors: {
-                        erpsaa: {
-                            dark: '#091315',
-                            lime: '#D7FF53',
-                            'lime-hover': '#c8f043',
-                            'lime-faded': '#F3FED4',
-                            canvas: '#F5F6F8',
-                        },
-                        brand: {
-                            DEFAULT: '#091315',
-                            accent: '#D7FF53',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
+    <!-- Vite + Tailwind CSS v4 -->
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
 
     <!-- Alpine.js -->
     <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
-
-    <style>
-        [x-cloak] {
-            display: none !important;
-        }
-
-        /* Safe area insets for iPhones and Foldables */
-        .pb-safe {
-            padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
-        }
-        .pt-safe {
-            padding-top: max(0.5rem, env(safe-area-inset-top, 0px));
-        }
-
-        ::selection {
-            background-color: #D7FF53;
-            color: #091315;
-        }
-    </style>
 </head>
 
 <body
     class="font-sans text-neutral-900 antialiased bg-[#F5F6F8] selection:bg-[#D7FF53] selection:text-[#091315] min-h-screen flex flex-col justify-center items-center py-8 sm:py-12 px-3 sm:px-6 lg:px-8 relative overflow-x-hidden pb-safe">
+
+    <div id="vertix-top-progress" aria-hidden="true"></div>
 
     <!-- Subtle Ambient Glow -->
     <div

@@ -3,264 +3,236 @@
 @section('title', 'Company Profile & Invoice Settings')
 
 @section('content')
-<div class="space-y-6 pb-12" x-data="{ isSaving: false }">
-    <!-- Header -->
-    <div class="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div class="flex items-center gap-4">
-            @if(!empty($tenant?->logo_url))
-                <div class="w-14 h-14 rounded-2xl bg-white p-1.5 flex items-center justify-center border border-slate-200 shadow-md shrink-0 overflow-hidden">
-                    <img src="{{ asset($tenant?->logo_url) }}" alt="{{ $tenant?->name ?? 'Company' }}" class="w-full h-full object-contain">
-                </div>
-            @else
-                <div class="w-14 h-14 rounded-2xl text-white font-black text-2xl flex items-center justify-center shadow-xs shrink-0 bg-slate-900">
-                    {{ substr($tenant?->name ?? 'O', 0, 1) }}
-                </div>
-            @endif
-            <div>
-                <div class="flex items-center gap-2 flex-wrap">
-                    <h1 class="text-xl sm:text-2xl font-black text-slate-900">{{ $tenant?->name ?? 'Organization Settings' }}</h1>
-                    <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                        {{ $tenant?->plan ?? 'Standard' }}
-                    </span>
-                    @if($tenant?->isExportCompany())
-                        <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                            🌐 Export & Forex Active
-                        </span>
-                    @endif
-                </div>
-                <p class="text-xs text-slate-500 mt-0.5">{{ $tenant?->tagline ?: 'Organization Profile & Compliance Settings' }}</p>
-            </div>
-        </div>
+@php
+    $logoUrl = null;
+    if (!empty($tenant?->logo_url) && \Illuminate\Support\Facades\Route::has('tenants.logo')) {
+        $logoUrl = route('tenants.logo', $tenant);
+    }
+    $reorderThreshold = old('reorder_alert_threshold_pct', $tenant?->settings['reorder_alert_threshold_pct'] ?? 90);
+@endphp
 
-        <div class="flex items-center gap-2 shrink-0">
-            <a href="{{ route('organization.team') }}" class="px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all">
-                👥 Manage Team ({{ $tenant?->users()->count() ?? 0 }})
-            </a>
-        </div>
-    </div>
+<div class="space-y-6 pb-12">
+    <!-- Header -->
+    <x-page-header
+        title="{{ $tenant?->name ?? 'Organization Settings' }}"
+        subtitle="{{ $tenant?->tagline ?: 'Organization Profile, Operating Address, GST & Operational Thresholds' }}"
+        :badge="$tenant?->plan ?? 'Standard'"
+    >
+        <x-slot:icon>
+            @if($logoUrl)
+                <img src="{{ $logoUrl }}" alt="{{ $tenant?->name ?? 'Company' }}" class="w-full h-full object-contain rounded-xl bg-white p-0.5">
+            @else
+                <span class="font-black text-base">{{ strtoupper(substr($tenant?->name ?? 'O', 0, 1)) }}</span>
+            @endif
+        </x-slot:icon>
+
+        <x-slot:actions>
+            @if($tenant?->isExportCompany())
+                <x-badge variant="lime-soft" dot>Export & Forex Active</x-badge>
+            @endif
+            <x-button href="{{ route('organization.team') }}" wire:navigate variant="secondary" size="sm">
+                <span>👥</span>
+                <span>Manage Team ({{ $tenant?->users()->count() ?? 0 }})</span>
+            </x-button>
+        </x-slot:actions>
+    </x-page-header>
+
+    @if ($errors->any())
+        <x-alert type="error" title="Please review the highlighted settings">
+            <ul class="list-disc list-inside text-[11px] space-y-0.5 mt-1">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </x-alert>
+    @endif
 
     <!-- Settings Form -->
-    <form action="{{ route('organization.settings.update') }}" method="POST" enctype="multipart/form-data" class="space-y-6">
+    <form action="{{ route('organization.settings.update') }}" method="POST" enctype="multipart/form-data"
+        class="space-y-6" x-data="vertixFormSubmit()" @submit="onSubmit($event)">
         @csrf
 
-        <!-- 1. Organization Identity & Compliance -->
-        <div class="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs space-y-4">
-            <div class="border-b border-slate-100 pb-3">
-                <h2 class="text-base font-bold text-slate-900">🏢 Organization Identity & Compliance</h2>
-                <p class="text-xs text-slate-500">Legal entity name, industry vertical, and primary contact details</p>
-            </div>
+        <!-- 1. Organization Identity & Brand Logo -->
+        <x-card title="Organization Identity & Brand Logo" subtitle="Legal entity name, industry vertical, primary contact details, and private company logo">
+            <div class="space-y-5">
+                <!-- Company Logo Upload / Preview -->
+                <div class="p-4 rounded-2xl bg-[#F5F6F8] border border-neutral-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div class="flex items-center gap-3.5">
+                        <div class="w-14 h-14 rounded-2xl bg-white border border-neutral-200/80 flex items-center justify-center overflow-hidden shrink-0 shadow-2xs">
+                            @if($logoUrl)
+                                <img src="{{ $logoUrl }}" alt="{{ $tenant?->name ?? 'Company Logo' }}" class="w-full h-full object-contain p-1">
+                            @else
+                                <span class="text-lg font-black text-neutral-400 font-display">{{ strtoupper(substr($tenant?->name ?? 'O', 0, 1)) }}</span>
+                            @endif
+                        </div>
+                        <div class="space-y-0.5">
+                            <p class="text-xs font-bold text-neutral-900">Company Logo</p>
+                            <p class="text-[11px] text-neutral-500">Used on Tax Invoices, Quotations, and Organization Header (PNG, JPG, SVG, WEBP up to 4MB).</p>
+                            @if($logoUrl)
+                                <label class="inline-flex items-center gap-1.5 text-[11px] font-bold text-rose-600 cursor-pointer pt-1">
+                                    <input type="checkbox" name="remove_logo" value="1" class="rounded border-neutral-300 text-rose-600 focus:ring-rose-500">
+                                    <span>Remove current logo</span>
+                                </label>
+                            @endif
+                        </div>
+                    </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Company Name *</label>
-                    <input type="text" name="name" value="{{ old('name', $tenant?->name) }}" required class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden font-semibold">
+                    <div class="shrink-0">
+                        <input type="file" name="logo" accept="image/png,image/jpeg,image/jpg,image/svg+xml,image/webp"
+                            class="block w-full sm:w-64 text-[11px] text-neutral-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-full file:border-0 file:text-xs file:font-bold file:bg-[#091315] file:text-[#D7FF53] hover:file:bg-black file:cursor-pointer cursor-pointer">
+                    </div>
                 </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Industry Vertical</label>
-                    <input type="text" name="industry" value="{{ old('industry', $tenant?->industry) }}" placeholder="e.g. Food Processing & Exports" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden">
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <x-input label="Company Name" name="name" :value="$tenant?->name" required />
+                    <x-input label="Industry Vertical" name="industry" :value="$tenant?->industry" placeholder="e.g. Food Processing & Exports" />
+                    <x-input label="Tagline / Sub-title" name="tagline" :value="$tenant?->tagline" placeholder="e.g. Manufacturer & Processor" />
                 </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Tagline / Sub-title</label>
-                    <input type="text" name="tagline" value="{{ old('tagline', $tenant?->tagline) }}" placeholder="e.g. Manufacturer & Processor" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden">
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <x-input label="Primary Email" type="email" name="email" :value="$tenant?->email" />
+                    <x-input label="Primary Phone" name="phone" :value="$tenant?->phone" />
+                    <x-input label="Official Website" type="url" name="website" :value="$tenant?->website" placeholder="https://..." />
                 </div>
             </div>
+        </x-card>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Primary Email</label>
-                    <input type="email" name="email" value="{{ old('email', $tenant?->email) }}" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Primary Phone</label>
-                    <input type="text" name="phone" value="{{ old('phone', $tenant?->phone) }}" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Official Website</label>
-                    <input type="url" name="website" value="{{ old('website', $tenant?->website) }}" placeholder="https://..." class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden">
-                </div>
-            </div>
-        </div>
-
-        <!-- 2. Address & Plant Location -->
-        <div class="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs space-y-4">
-            <div class="border-b border-slate-100 pb-3">
-                <h2 class="text-base font-bold text-slate-900">📍 Registered Office / Plant Location</h2>
-                <p class="text-xs text-slate-500">Printed on official Tax Invoices, Quotations, and LR Consignments</p>
-            </div>
-
+        <!-- 2. Company Operating Address & Plant Location -->
+        <x-card title="Company Operating Address & Plant Location" subtitle="Printed on official Tax Invoices, Quotations, and LR Consignments">
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div class="md:col-span-2">
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Address Line</label>
-                    <input type="text" name="address_line" value="{{ old('address_line', $tenant?->address_line) }}" placeholder="e.g. Survey No. 128, Highway" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden">
+                    <x-input label="Operating Street / Survey Address" name="address_line" :value="$tenant?->address_line" placeholder="e.g. Survey No. 128, Highway" />
                 </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">City</label>
-                    <input type="text" name="city" value="{{ old('city', $tenant?->city) }}" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden">
+                <x-input label="City" name="city" :value="$tenant?->city" />
+                <x-input label="State" name="state" :value="$tenant?->state" />
+                <x-input label="Pincode" name="pincode" :value="$tenant?->pincode" />
+                <x-input label="Country" name="country" :value="$tenant?->country ?: 'India'" />
+            </div>
+        </x-card>
+
+        <!-- 3. Tax & Export Trade Compliance -->
+        <x-card title="Tax & Export Trade Compliance" subtitle="GSTIN, Import-Export Code (IEC), LUT / ARN, and Food Safety Licenses">
+            <div class="space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <x-input label="Tax ID Label" name="tax_id_label" :value="$tenant?->tax_id_label ?: 'GSTIN'" required />
+                    <x-input label="GSTIN Number" name="tax_id_number" :value="$tenant?->tax_id_number" placeholder="e.g. 24AAACR1234F1Z5" class="font-mono uppercase" />
+                    <x-input label="PAN Number" name="pan_number" :value="$tenant?->pan_number" placeholder="e.g. AAACR1234F" class="font-mono uppercase" />
                 </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">State</label>
-                    <input type="text" name="state" value="{{ old('state', $tenant?->state) }}" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Pincode</label>
-                    <input type="text" name="pincode" value="{{ old('pincode', $tenant?->pincode) }}" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Country</label>
-                    <input type="text" name="country" value="{{ old('country', $tenant?->country ?: 'India') }}" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden">
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-1">
+                    <div class="p-3.5 bg-[#F5F6F8] rounded-2xl border border-neutral-200/80 space-y-1.5">
+                        <x-input label="IEC (Import Export Code)" name="iec_code" :value="$tenant?->iec_code" placeholder="e.g. 2408012345 (DGFT)" class="font-mono" />
+                        <span class="text-[10px] text-neutral-500 block">Required for International Export Invoicing</span>
+                    </div>
+                    <div class="p-3.5 bg-[#F5F6F8] rounded-2xl border border-neutral-200/80 space-y-1.5">
+                        <x-input label="Export LUT / ARN" name="lut_arn" :value="$tenant?->lut_arn" placeholder="e.g. AD240826001234E" class="font-mono" />
+                        <span class="text-[10px] text-neutral-500 block">Letter of Undertaking for Zero-Rated Exports</span>
+                    </div>
+                    <div class="p-3.5 bg-[#F5F6F8] rounded-2xl border border-neutral-200/80 space-y-1.5">
+                        <x-input label="FSSAI License No." name="fssai_number" :value="$tenant?->fssai_number" placeholder="e.g. 10718002000123" class="font-mono" />
+                        <span class="text-[10px] text-neutral-500 block">Food Safety Authority License</span>
+                    </div>
                 </div>
             </div>
-        </div>
+        </x-card>
 
-        <!-- 3. Tax & Export Compliance -->
-        <div class="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs space-y-4">
-            <div class="border-b border-slate-100 pb-3">
-                <h2 class="text-base font-bold text-slate-900">📑 Tax & Export Trade Compliance</h2>
-                <p class="text-xs text-slate-500">GSTIN, Import-Export Code (IEC), LUT / ARN, and Food Safety Licenses</p>
-            </div>
+        <!-- 4. Banking & Settlement Details -->
+        <x-card title="Banking & Settlement Accounts" subtitle="Printed on Invoices for RTGS / NEFT / Wire Transfer Settlements">
+            <div class="space-y-4">
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <x-input label="Bank Name" name="bank_name" :value="$tenant?->bank_name" placeholder="e.g. HDFC Bank / ICICI Bank" />
+                    <x-input label="Account Number" name="bank_account_number" :value="$tenant?->bank_account_number" class="font-mono font-bold" />
+                    <x-input label="IFSC Code" name="bank_ifsc_code" :value="$tenant?->bank_ifsc_code" placeholder="e.g. HDFC0000123" class="font-mono uppercase" />
+                </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Tax ID Label</label>
-                    <input type="text" name="tax_id_label" value="{{ old('tax_id_label', $tenant?->tax_id_label ?: 'GSTIN') }}" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">GSTIN Number</label>
-                    <input type="text" name="tax_id_number" value="{{ old('tax_id_number', $tenant?->tax_id_number) }}" placeholder="e.g. 24AAACR1234F1Z5" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden font-mono uppercase">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">PAN Number</label>
-                    <input type="text" name="pan_number" value="{{ old('pan_number', $tenant?->pan_number) }}" placeholder="e.g. AAACR1234F" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden font-mono uppercase">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <x-input label="Swift / BIC Code (Global Wire Transfers)" name="bank_swift_code" :value="$tenant?->bank_swift_code" placeholder="e.g. ICICINBB" class="font-mono uppercase" />
+                    <x-input label="Branch Name" name="bank_branch" :value="$tenant?->bank_branch" />
                 </div>
             </div>
+        </x-card>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
-                <div class="p-3 bg-blue-50/50 rounded-xl border border-blue-100">
-                    <label class="block text-xs font-bold text-blue-900 mb-1">🌐 IEC (Import Export Code)</label>
-                    <input type="text" name="iec_code" value="{{ old('iec_code', $tenant?->iec_code) }}" placeholder="e.g. 2408012345 (DGFT)" class="w-full px-3 py-2 text-xs border border-blue-200 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 outline-hidden font-mono">
-                    <span class="text-[10px] text-blue-600 mt-1 block">Required for International Export Invoicing</span>
+        <!-- 5. Currency, Document Prefixes & Reorder Alert Threshold -->
+        <x-card title="Currency, Document Prefixes & Reorder Alert Threshold" subtitle="Auto-numbering rules and configurable client reorder opportunity sensitivity">
+            <div class="space-y-5">
+                <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
+                    <x-input label="Currency Code" name="currency_code" :value="$tenant?->currency_code ?: 'INR'" required class="font-bold text-center" />
+                    <x-input label="Symbol" name="currency_symbol" :value="$tenant?->currency_symbol ?: '₹'" required class="font-bold text-center" />
+                    <x-input label="Invoice Prefix" name="invoice_prefix" :value="$tenant?->invoice_prefix ?: 'INV'" required class="font-mono text-center font-bold" />
+                    <x-input label="Quote Prefix" name="quotation_prefix" :value="$tenant?->quotation_prefix ?: 'QUO'" required class="font-mono text-center font-bold" />
+                    <x-input label="PO Prefix" name="po_prefix" :value="$tenant?->po_prefix ?: 'PO'" required class="font-mono text-center font-bold" />
+                    <x-input label="LR Prefix" name="shipment_prefix" :value="$tenant?->shipment_prefix ?: 'SHP'" required class="font-mono text-center font-bold" />
                 </div>
-                <div class="p-3 bg-blue-50/50 rounded-xl border border-blue-100">
-                    <label class="block text-xs font-bold text-blue-900 mb-1">📄 Export LUT / ARN</label>
-                    <input type="text" name="lut_arn" value="{{ old('lut_arn', $tenant?->lut_arn) }}" placeholder="e.g. AD240826001234E" class="w-full px-3 py-2 text-xs border border-blue-200 rounded-lg bg-white focus:ring-2 focus:ring-blue-500 outline-hidden font-mono">
-                    <span class="text-[10px] text-blue-600 mt-1 block">Letter of Undertaking for Zero-Rated Exports</span>
-                </div>
-                <div class="p-3 bg-slate-50 rounded-xl border border-slate-200">
-                    <label class="block text-xs font-bold text-slate-800 mb-1">🍽️ FSSAI License No.</label>
-                    <input type="text" name="fssai_number" value="{{ old('fssai_number', $tenant?->fssai_number) }}" placeholder="e.g. 10718002000123" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:ring-2 focus:ring-[#091315] outline-hidden font-mono">
-                    <span class="text-[10px] text-slate-500 mt-1 block">Food Safety Authority License</span>
+
+                <div class="p-4 rounded-2xl bg-[#F3FED4]/50 border border-[#D7FF53] flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <div class="space-y-1 max-w-2xl">
+                        <div class="flex items-center gap-2">
+                            <span class="w-2 h-2 rounded-full bg-[#091315]"></span>
+                            <label for="reorder_alert_threshold_pct" class="text-xs font-extrabold text-[#091315] font-display">
+                                Reorder Alert Threshold (%)
+                            </label>
+                            <x-badge variant="obsidian" size="sm">Default 90%</x-badge>
+                        </div>
+                        <p class="text-[11px] text-neutral-700 leading-relaxed">
+                            Automatically raises a deduplicated Reorder Opportunity notification for the assigned salesperson when a client's supplied quantity reaches or exceeds this percentage of their confirmed sales order while remaining quantity is still open.
+                        </p>
+                    </div>
+                    <div class="w-full md:w-44 shrink-0">
+                        <x-input
+                            id="reorder_alert_threshold_pct"
+                            name="reorder_alert_threshold_pct"
+                            type="number"
+                            min="1"
+                            max="100"
+                            step="1"
+                            :value="$reorderThreshold"
+                            suffix="%"
+                            class="font-mono font-bold text-center"
+                        />
+                    </div>
                 </div>
             </div>
-        </div>
+        </x-card>
 
-        <!-- 4. Bank Account & Settlement Details -->
-        <div class="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs space-y-4">
-            <div class="border-b border-slate-100 pb-3">
-                <h2 class="text-base font-bold text-slate-900">🏦 Banking & Settlement Accounts</h2>
-                <p class="text-xs text-slate-500">Printed on Invoices for RTGS / NEFT / Wire Transfer Settlements</p>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Bank Name</label>
-                    <input type="text" name="bank_name" value="{{ old('bank_name', $tenant?->bank_name) }}" placeholder="e.g. HDFC Bank / ICICI Bank" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Account Number</label>
-                    <input type="text" name="bank_account_number" value="{{ old('bank_account_number', $tenant?->bank_account_number) }}" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden font-mono font-bold">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">IFSC Code</label>
-                    <input type="text" name="bank_ifsc_code" value="{{ old('bank_ifsc_code', $tenant?->bank_ifsc_code) }}" placeholder="e.g. HDFC0000123" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden font-mono uppercase">
-                </div>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Swift / BIC Code (For Global Wire Transfers)</label>
-                    <input type="text" name="bank_swift_code" value="{{ old('bank_swift_code', $tenant?->bank_swift_code) }}" placeholder="e.g. ICICINBB" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden font-mono uppercase">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Branch Name</label>
-                    <input type="text" name="bank_branch" value="{{ old('bank_branch', $tenant?->bank_branch) }}" class="w-full px-3.5 py-2.5 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-[#091315] outline-hidden">
-                </div>
-            </div>
-        </div>
-
-        <!-- 5. Currency & Document Numbering Prefixes -->
-        <div class="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs space-y-4">
-            <div class="border-b border-slate-100 pb-3">
-                <h2 class="text-base font-bold text-slate-900">🔢 Currency & Document Prefixes</h2>
-                <p class="text-xs text-slate-500">Auto-numbering rules for Invoices, Quotations, and Sales Orders</p>
-            </div>
-
-            <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Currency Code</label>
-                    <input type="text" name="currency_code" value="{{ old('currency_code', $tenant?->currency_code ?: 'INR') }}" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl font-bold text-center">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Symbol</label>
-                    <input type="text" name="currency_symbol" value="{{ old('currency_symbol', $tenant?->currency_symbol ?: '₹') }}" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl font-bold text-center">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Invoice Prefix</label>
-                    <input type="text" name="invoice_prefix" value="{{ old('invoice_prefix', $tenant?->invoice_prefix ?: 'INV') }}" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl font-mono text-center font-bold">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">Quote Prefix</label>
-                    <input type="text" name="quotation_prefix" value="{{ old('quotation_prefix', $tenant?->quotation_prefix ?: 'QUO') }}" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl font-mono text-center font-bold">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">PO Prefix</label>
-                    <input type="text" name="po_prefix" value="{{ old('po_prefix', $tenant?->po_prefix ?: 'PO') }}" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl font-mono text-center font-bold">
-                </div>
-                <div>
-                    <label class="block text-xs font-bold text-slate-700 mb-1">LR Prefix</label>
-                    <input type="text" name="shipment_prefix" value="{{ old('shipment_prefix', $tenant?->shipment_prefix ?: 'SHP') }}" class="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl font-mono text-center font-bold">
-                </div>
-            </div>
-        </div>
-
-        <!-- 6. WhatsApp & Telegram Cryptographic Security Architecture -->
+        <!-- 6. Security Architecture Banner -->
         <div class="bg-[#091315] p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-neutral-800 text-white shadow-xl space-y-4">
-            <div class="flex items-center justify-between border-b border-neutral-800 pb-3">
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-800 pb-3">
                 <div class="flex items-center gap-3">
-                    <div class="w-9 h-9 rounded-2xl bg-[#D7FF53]/20 text-[#D7FF53] border border-[#D7FF53]/30 flex items-center justify-center font-bold text-sm">
+                    <div class="w-9 h-9 rounded-2xl bg-[#D7FF53]/20 text-[#D7FF53] border border-[#D7FF53]/30 flex items-center justify-center font-bold text-sm shrink-0">
                         🔒
                     </div>
                     <div>
-                        <h2 class="text-sm font-extrabold text-white tracking-wide font-display">WhatsApp / Signal & Telegram Cryptographic Standard</h2>
-                        <p class="text-[11px] text-[#D7FF53] font-mono">Authenticated Encryption with Associated Data (AEAD) Active</p>
+                        <h2 class="text-sm font-extrabold text-white tracking-wide font-display">Enterprise Cryptographic & Multi-Tenant Isolation</h2>
+                        <p class="text-[11px] text-[#D7FF53] font-mono">Authenticated Encryption with Associated Data (AEAD) & Fail-Closed Tenant Scoping</p>
                     </div>
                 </div>
-                <span class="px-3 py-1 rounded-full bg-[#D7FF53]/10 text-[#D7FF53] border border-[#D7FF53]/30 text-[10px] font-mono font-bold">
-                    ● Signal Protocol Active
+                <span class="px-3 py-1 rounded-full bg-[#D7FF53]/10 text-[#D7FF53] border border-[#D7FF53]/30 text-[10px] font-mono font-bold w-fit">
+                    ● Active
                 </span>
             </div>
 
             <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
                 <div class="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-1">
-                    <span class="font-bold text-[#D7FF53] block font-mono">1. AES-256-GCM (Signal Protocol)</span>
-                    <p class="text-[11px] text-neutral-400 leading-relaxed">Symmetric authenticated encryption matching WhatsApp's core data payload cipher.</p>
+                    <span class="font-bold text-[#D7FF53] block font-mono">1. AES-256-GCM Payload Security</span>
+                    <p class="text-[11px] text-neutral-400 leading-relaxed">Symmetric authenticated encryption protecting exported operational payloads.</p>
                 </div>
                 <div class="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-1">
-                    <span class="font-bold text-[#D7FF53] block font-mono">2. 128-bit GCM Authentication Tag</span>
-                    <p class="text-[11px] text-neutral-400 leading-relaxed">Guarantees cryptographic tamper-proof integrity on all invoices and ledgers.</p>
+                    <span class="font-bold text-[#D7FF53] block font-mono">2. Opaque Route Tokens</span>
+                    <p class="text-[11px] text-neutral-400 leading-relaxed">Cryptographic 32-character public identifiers prevent sequential record enumeration.</p>
                 </div>
                 <div class="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-1">
                     <span class="font-bold text-[#D7FF53] block font-mono">3. Multi-Tenant Cryptographic Wall</span>
-                    <p class="text-[11px] text-neutral-400 leading-relaxed">Strict zero-leakage database scoping isolating your data from other companies.</p>
+                    <p class="text-[11px] text-neutral-400 leading-relaxed">Strict database and private-disk scoping isolating your company records.</p>
                 </div>
             </div>
         </div>
 
         <!-- Save Button -->
         <div class="flex justify-end gap-3 pt-2">
-            <button type="submit" class="px-6 py-2.5 rounded-full bg-[#D7FF53] hover:bg-[#c8f043] text-[#091315] text-xs font-extrabold shadow-2xs border border-[#c8f043] transition-all flex items-center gap-2 cursor-pointer">
-                <span>Save Organization Settings</span>
-                <span>✓</span>
-            </button>
+            <x-button type="submit" variant="primary" size="lg" x-bind:disabled="isSubmitting">
+                <span x-show="isSubmitting" x-cloak class="vertix-submit-spinner"></span>
+                <span x-text="isSubmitting ? 'Saving Settings...' : 'Save Organization Settings ✓'">Save Organization Settings ✓</span>
+            </x-button>
         </div>
     </form>
 </div>

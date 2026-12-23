@@ -1,4 +1,4 @@
-﻿@extends('layouts.guest')
+@extends('layouts.guest')
 
 @section('title', 'Forgot Password')
 
@@ -29,7 +29,8 @@
         </x-alert>
     @endif
 
-    <form method="POST" action="{{ route('password.email') }}" class="space-y-4 text-xs">
+    <form method="POST" action="{{ route('password.email') }}" class="space-y-4 text-xs"
+        x-data="vertixFormSubmit()" @submit="onSubmit($event)">
         @csrf
 
         <!-- Email Address -->
@@ -58,8 +59,10 @@
                 variant="obsidian"
                 size="md"
                 class="flex-1 shadow-md"
+                x-bind:disabled="isSubmitting"
             >
-                <span>Email Password Reset Link</span>
+                <span x-show="isSubmitting" x-cloak class="vertix-submit-spinner"></span>
+                <span x-text="isSubmitting ? 'Sending...' : 'Email Password Reset Link'">Email Password Reset Link</span>
             </x-button>
         </div>
     </form>

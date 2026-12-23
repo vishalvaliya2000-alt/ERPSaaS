@@ -3,6 +3,9 @@
 @section('title', 'My Account & Security (2FA & RBAC)')
 
 @section('content')
+@php
+    $effectiveProfileRole = $user->getRoleNames()->first() ?? ($user->role ?? 'ADMIN');
+@endphp
 <div class="max-w-4xl mx-auto space-y-6">
 
     <!-- Header -->
@@ -15,11 +18,21 @@
         </div>
 
         <div class="flex items-center gap-2">
-            <span class="px-3.5 py-1 rounded-full text-xs font-bold bg-[#F3FED4] text-[#091315] border border-[#D7FF53]">
-                Role: {{ $user->role ?? 'ADMIN' }}
+            <span class="px-3.5 py-1 rounded-full text-xs font-bold bg-[#F3FED4] text-[#091315] border border-[#D7FF53] font-mono">
+                Role: {{ strtoupper($effectiveProfileRole) }}
             </span>
         </div>
     </div>
+
+    @if ($errors->any())
+        <x-alert type="error" title="Update Error">
+            <ul class="list-disc list-inside text-[11px] space-y-0.5 mt-1">
+                @foreach ($errors->all() as $error)
+                    <li>{{ $error }}</li>
+                @endforeach
+            </ul>
+        </x-alert>
+    @endif
 
     <!-- Account Details & Password Grid -->
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -37,7 +50,8 @@
                     </div>
                 </div>
 
-                <form action="{{ route('profile.update') }}" method="POST" class="space-y-4 text-xs">
+                <form action="{{ route('profile.update') }}" method="POST" class="space-y-4 text-xs"
+                    x-data="vertixFormSubmit()" @submit="onSubmit($event)">
                     @csrf
 
                     <div>
@@ -104,7 +118,8 @@
                     <span>🔑</span> Change Password
                 </h3>
 
-                <form action="{{ route('profile.password') }}" method="POST" class="space-y-4 text-xs">
+                <form action="{{ route('profile.password') }}" method="POST" class="space-y-4 text-xs"
+                    x-data="vertixFormSubmit()" @submit="onSubmit($event)">
                     @csrf
 
                     <div>

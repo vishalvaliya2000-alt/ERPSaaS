@@ -29,7 +29,7 @@
     </x-alert>
     @endif
 
-    <form method="POST" action="{{ route('login') }}" class="space-y-4 text-xs" x-data="{ showPassword: false }">
+    <form method="POST" action="{{ route('login') }}" class="space-y-4 text-xs" x-data="{ showPassword: false, ...vertixFormSubmit() }" @submit="onSubmit($event)">
         @csrf
 
         <!-- Email Address -->
@@ -70,9 +70,10 @@
         </div>
 
         <!-- Submit Button -->
-        <x-button type="submit" variant="obsidian" size="lg" class="w-full shadow-md">
-            <span>Sign In to Workspace</span>
-            <span>→</span>
+        <x-button type="submit" variant="obsidian" size="lg" class="w-full shadow-md" x-bind:disabled="isSubmitting">
+            <span x-show="isSubmitting" x-cloak class="vertix-submit-spinner"></span>
+            <span x-text="isSubmitting ? 'Signing in...' : 'Sign In to Workspace'">Sign In to Workspace</span>
+            <span x-show="!isSubmitting">→</span>
         </x-button>
     </form>
 

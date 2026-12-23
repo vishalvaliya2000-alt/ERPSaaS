@@ -51,7 +51,8 @@
     </x-alert>
     @endif
 
-    <form method="POST" action="{{ route('register') }}" class="space-y-5 text-xs" novalidate>
+    <form method="POST" action="{{ route('register') }}" class="space-y-5 text-xs" novalidate
+        x-data="vertixFormSubmit()" @submit="onSubmit($event)">
         @csrf
 
         <!-- STEP 1: BUSINESS INFORMATION -->
@@ -210,7 +211,7 @@
                 <span class="text-base">⚡</span>
                 <p class="text-[11px] text-[#091315] font-medium leading-relaxed">
                     By launching, your tenant database workspace will be provisioned with isolated CRM, sales orders,
-                    tax ledger, and real-time logistics tracking.
+                    tax ledger, and dispatch &amp; LR operations.
                 </p>
             </div>
 
@@ -219,9 +220,10 @@
                     <span>← Back</span>
                 </x-button>
 
-                <x-button type="submit" variant="obsidian" size="lg" class="flex-1 shadow-md">
-                    <span>Launch ERPSaaS Workspace</span>
-                    <span>→</span>
+                <x-button type="submit" variant="obsidian" size="lg" class="flex-1 shadow-md" x-bind:disabled="isSubmitting">
+                    <span x-show="isSubmitting" x-cloak class="vertix-submit-spinner"></span>
+                    <span x-text="isSubmitting ? 'Provisioning Workspace...' : 'Launch ERPSaaS Workspace'">Launch ERPSaaS Workspace</span>
+                    <span x-show="!isSubmitting">→</span>
                 </x-button>
             </div>
         </div>
