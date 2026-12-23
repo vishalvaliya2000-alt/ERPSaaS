@@ -8,14 +8,21 @@ use App\Models\FollowupTask;
 use App\Models\Product;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderItem;
+use App\Models\User;
 use App\Services\DocumentTransactionService;
+use App\Services\ReorderOpportunityService;
+use App\Services\TenantManager;
 use Carbon\Carbon;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 
 class OrderController extends Controller
 {
+    use AuthorizesRequests;
+
     protected DocumentTransactionService $documentService;
 
     public function __construct(DocumentTransactionService $documentService)
@@ -23,31 +30,109 @@ class OrderController extends Controller
         $this->documentService = $documentService;
     }
 
-    public function index()
+    public function index(Request $request)
     {
-        $orders = SalesOrder::with(['customer', 'items.product', 'shipments.items', 'invoices', 'paymentReceipts', 'revisions', 'poDocument.activeVersion'])
+        $this->authorize('viewAny', SalesOrder::class);
+
+        $tenantId = TenantManager::getTenantId();
+        if (! $tenantId) {
+            abort(403, 'Unauthorized: No active tenant context.');
+        }
+
+        $search = trim((string) $request->query('q', ''));
+        $status = strtoupper(trim((string) $request->query('status', 'ALL')));
+        $customerFilter = trim((string) $request->query('customer', ''));
+
+        // Tenant-wide KPI aggregates (independent of current page)
+        $allOrdersForMetrics = SalesOrder::with('items')->get();
+        $totalOrdersCount = $allOrdersForMetrics->count();
+        $pendingOrdersCount = $allOrdersForMetrics->filter(
+            fn ($o) => (float) $o->items->sum('shipped_qty') == 0 && (float) $o->items->sum('order_qty') > 0 && $o->status !== 'COMPLETED'
+        )->count();
+        $partialOrdersCount = $allOrdersForMetrics->filter(
+            fn ($o) => (float) $o->items->sum('shipped_qty') > 0 && (float) $o->items->sum('balance_qty') > 0 && $o->status !== 'COMPLETED'
+        )->count();
+        $completedOrdersCount = $allOrdersForMetrics->filter(
+            fn ($o) => ((float) $o->items->sum('balance_qty') <= 0 && (float) $o->items->sum('order_qty') > 0) || $o->status === 'COMPLETED'
+        )->count();
+
+        $totalCommittedValue = (float) $allOrdersForMetrics->sum('total_amount');
+        $totalCommittedQty = (float) $allOrdersForMetrics->reduce(fn ($carry, $o) => $carry + $o->items->sum('order_qty'), 0);
+        $totalShippedQty = (float) $allOrdersForMetrics->reduce(fn ($carry, $o) => $carry + $o->items->sum('shipped_qty'), 0);
+        $totalPendingQty = (float) $allOrdersForMetrics->reduce(fn ($carry, $o) => $carry + $o->items->sum('balance_qty'), 0);
+        $overallFulfillmentPct = $totalCommittedQty > 0 ? round(($totalShippedQty / $totalCommittedQty) * 100, 1) : 0;
+
+        $query = SalesOrder::with([
+            'customer',
+            'salesperson',
+            'items.product',
+            'shipments.items',
+            'invoices',
+            'paymentReceipts',
+            'revisions',
+            'poDocument.activeVersion',
+        ])
             ->orderByDesc('order_date')
-            ->get();
+            ->orderByDesc('id');
+
+        if ($search !== '') {
+            $query->where(function ($q) use ($search) {
+                $q->where('order_number', 'like', "%{$search}%")
+                    ->orWhere('po_number', 'like', "%{$search}%")
+                    ->orWhereHas('customer', function ($cq) use ($search) {
+                        $cq->where('company_name', 'like', "%{$search}%")
+                            ->orWhere('city', 'like', "%{$search}%")
+                            ->orWhere('state', 'like', "%{$search}%")
+                            ->orWhere('customer_code', 'like', "%{$search}%");
+                    })
+                    ->orWhereHas('items.product', function ($pq) use ($search) {
+                        $pq->where('product_name', 'like', "%{$search}%")
+                            ->orWhere('product_code', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        if ($customerFilter !== '') {
+            $resolvedCustomerId = $this->resolveTenantRecordId(Customer::class, $customerFilter, $tenantId);
+            if ($resolvedCustomerId !== null) {
+                $query->where('customer_id', (int) $resolvedCustomerId);
+            }
+        }
+
+        if ($status === 'PENDING') {
+            $query->where('status', '!=', 'COMPLETED')
+                ->whereHas('items', fn ($iq) => $iq->where('order_qty', '>', 0))
+                ->whereDoesntHave('items', fn ($iq) => $iq->where('shipped_qty', '>', 0));
+        } elseif ($status === 'PARTIAL') {
+            $query->where('status', '!=', 'COMPLETED')
+                ->whereHas('items', fn ($iq) => $iq->where('shipped_qty', '>', 0))
+                ->whereHas('items', fn ($iq) => $iq->where('balance_qty', '>', 0));
+        } elseif ($status === 'COMPLETED') {
+            $query->where(function ($cq) {
+                $cq->where('status', 'COMPLETED')
+                    ->orWhere(function ($iq) {
+                        $iq->whereHas('items', fn ($sub) => $sub->where('order_qty', '>', 0))
+                            ->whereDoesntHave('items', fn ($sub) => $sub->where('balance_qty', '>', 0));
+                    });
+            });
+        }
+
+        $orders = $query->paginate(15)->withQueryString();
 
         $customers = Customer::orderBy('company_name')->get();
         $products = Product::where('is_active', true)->orderBy('product_name')->get();
-
-        // High-level fulfillment & order book metrics
-        $totalOrdersCount = $orders->count();
-        $pendingOrdersCount = $orders->filter(fn ($o) => (float) $o->items->sum('shipped_qty') == 0 && (float) $o->items->sum('order_qty') > 0)->count();
-        $partialOrdersCount = $orders->filter(fn ($o) => (float) $o->items->sum('shipped_qty') > 0 && (float) $o->items->sum('balance_qty') > 0)->count();
-        $completedOrdersCount = $orders->filter(fn ($o) => (float) $o->items->sum('balance_qty') <= 0 || $o->status === 'COMPLETED')->count();
-
-        $totalCommittedValue = (float) $orders->sum('total_amount');
-        $totalCommittedQty = (float) $orders->reduce(fn ($carry, $o) => $carry + $o->items->sum('order_qty'), 0);
-        $totalShippedQty = (float) $orders->reduce(fn ($carry, $o) => $carry + $o->items->sum('shipped_qty'), 0);
-        $totalPendingQty = (float) $orders->reduce(fn ($carry, $o) => $carry + $o->items->sum('balance_qty'), 0);
-        $overallFulfillmentPct = $totalCommittedQty > 0 ? round(($totalShippedQty / $totalCommittedQty) * 100, 1) : 0;
+        $salespeople = auth()->user()?->isAdmin()
+            ? User::where('tenant_id', $tenantId)->where('is_active', true)->orderBy('name')->get(['id', 'public_id', 'name'])
+            : collect();
 
         return view('orders.index', compact(
             'orders',
             'customers',
             'products',
+            'salespeople',
+            'search',
+            'status',
+            'customerFilter',
             'totalOrdersCount',
             'pendingOrdersCount',
             'partialOrdersCount',
@@ -62,8 +147,18 @@ class OrderController extends Controller
 
     public function store(Request $request)
     {
+        $this->authorize('create', SalesOrder::class);
+
+        $tenantId = TenantManager::getTenantId();
+        if (! $tenantId) {
+            abort(403, 'Unauthorized: No active tenant context.');
+        }
+
+        $this->normalizeOrderInputIdentifiers($request, $tenantId);
+
         $validated = $request->validate([
-            'customer_id' => 'required|exists:customers,id',
+            'customer_id' => ['required', Rule::exists('customers', 'id')->where('tenant_id', $tenantId)],
+            'salesperson_id' => ['nullable', Rule::exists('users', 'id')->where('tenant_id', $tenantId)],
             'po_number' => 'required|string|max:100',
             'order_date' => 'required|date',
             'payment_terms' => 'nullable|string|max:100',
@@ -71,10 +166,15 @@ class OrderController extends Controller
             'notes' => 'nullable|string',
             'po_document' => 'nullable|file|mimes:pdf,jpg,jpeg,png,webp|max:25600',
             'items' => 'required|array|min:1',
-            'items.*.product_id' => 'required|exists:products,id',
+            'items.*.product_id' => ['required', Rule::exists('products', 'id')->where('tenant_id', $tenantId)],
             'items.*.order_qty' => 'required|numeric|min:0.01',
             'items.*.rate' => 'required|numeric|min:0.01',
         ]);
+
+        $salespersonId = auth()->id();
+        if (! empty($validated['salesperson_id']) && auth()->user()?->isAdmin()) {
+            $salespersonId = (int) $validated['salesperson_id'];
+        }
 
         DB::beginTransaction();
         try {
@@ -83,29 +183,39 @@ class OrderController extends Controller
                 $totalOrderVal += ((float) $it['order_qty'] * (float) $it['rate']);
             }
 
-            $orderNo = $validated['po_number'];
+            $poNumber = trim($validated['po_number']);
+            $orderNo = $poNumber;
+
             if (empty($request->confirm_duplicate)) {
-                if (SalesOrder::where('po_number', $validated['po_number'])->orWhere('order_number', $validated['po_number'])->exists()) {
+                $duplicateExists = SalesOrder::where('tenant_id', $tenantId)
+                    ->where(function ($q) use ($poNumber) {
+                        $q->where('po_number', $poNumber)->orWhere('order_number', $poNumber);
+                    })
+                    ->exists();
+
+                if ($duplicateExists) {
                     DB::rollBack();
 
                     return back()
                         ->withInput()
-                        ->with('error', "A Sales Order with this PO Number ({$validated['po_number']}) already exists. To proceed anyway, please check 'Confirm Duplicate' and submit again.")
+                        ->with('error', "A Sales Order with this PO Number ({$poNumber}) already exists. To proceed anyway, please check 'Confirm Duplicate' and submit again.")
                         ->with('requires_duplicate_confirmation', true);
                 }
             }
 
-            // If user confirmed, ensure unique order_number
-            if (SalesOrder::where('order_number', $orderNo)->exists()) {
-                $orderNo = $validated['po_number'].'-'.rand(10, 99);
+            // Generate sequential unique order_number without rand() collisions
+            if (SalesOrder::where('tenant_id', $tenantId)->where('order_number', $orderNo)->exists()) {
+                $orderNo = $this->generateUniqueOrderSuffix($poNumber, $tenantId);
             }
 
             $advanceRequired = (float) ($validated['advance_required'] ?? 0);
             $initialStatus = $advanceRequired > 0 ? 'ADVANCE_PENDING' : 'CONFIRMED';
 
             $order = SalesOrder::create([
+                'tenant_id' => $tenantId,
+                'salesperson_id' => $salespersonId,
                 'order_number' => $orderNo,
-                'po_number' => $validated['po_number'],
+                'po_number' => $poNumber,
                 'po_date' => Carbon::parse($validated['order_date']),
                 'customer_id' => $validated['customer_id'],
                 'order_date' => Carbon::parse($validated['order_date']),
@@ -126,6 +236,7 @@ class OrderController extends Controller
                 $itemVal = $qty * $rate;
 
                 SalesOrderItem::create([
+                    'tenant_id' => $tenantId,
                     'sales_order_id' => $order->id,
                     'product_id' => $itemData['product_id'],
                     'order_qty' => $qty,
@@ -137,7 +248,6 @@ class OrderController extends Controller
                 ]);
             }
 
-            // Attach Customer PO Document if provided directly in the form
             if ($request->hasFile('po_document')) {
                 $this->documentService->attachCustomerPo(
                     $order,
@@ -146,11 +256,11 @@ class OrderController extends Controller
                 );
             }
 
-            $cust = Customer::find($validated['customer_id']);
+            $cust = Customer::where('tenant_id', $tenantId)->findOrFail($validated['customer_id']);
             $cust->update(['last_order_date' => $order->order_date]);
 
-            // Auto-schedule production follow-up
             FollowupTask::create([
+                'tenant_id' => $tenantId,
                 'customer_id' => $cust->id,
                 'type' => 'SALES_FOLLOWUP',
                 'reason' => "New Purchase Order {$order->order_number} received for ".formatINR($totalOrderVal),
@@ -162,6 +272,7 @@ class OrderController extends Controller
             ]);
 
             ActivityLog::create([
+                'tenant_id' => $tenantId,
                 'customer_id' => $cust->id,
                 'activity_type' => 'NOTE',
                 'title' => "Purchase Order Received ({$order->order_number})",
@@ -170,44 +281,59 @@ class OrderController extends Controller
 
             DB::commit();
 
+            try {
+                app(ReorderOpportunityService::class)->evaluateForOrder($order);
+            } catch (\Throwable $reorderErr) {
+                Log::warning('Non-critical reorder evaluation failed after order store: '.$reorderErr->getMessage(), [
+                    'order_id' => $order->id,
+                ]);
+            }
+
             return redirect()->route('orders.index')->with('success', "✓ Sales Order {$order->order_number} created successfully with ".count($validated['items']).' item(s)!');
         } catch (\Throwable $e) {
             DB::rollBack();
             Log::error('Failed to create sales order: '.$e->getMessage(), [
                 'exception' => $e,
-                'request' => $request->all(),
             ]);
 
             return back()->withInput()->with('error', 'Failed to create sales order: '.$e->getMessage());
         }
     }
 
-    public function update(Request $request, $id)
+    public function update(Request $request, SalesOrder $order)
     {
-        $order = SalesOrder::with(['items.product', 'shipments', 'invoices'])->findOrFail($id);
+        $this->authorize('update', $order);
 
-        // RULE: Cannot edit if fully delivered
+        $tenantId = TenantManager::getTenantId();
+        if (! $tenantId) {
+            abort(403, 'Unauthorized: No active tenant context.');
+        }
+
+        $order->load(['items.product', 'shipments', 'invoices']);
+
         if ($order->isFullyDelivered() || $order->status === 'COMPLETED') {
             return back()->with('error', "🚫 Disallowed: Purchase Order {$order->order_number} has already been FULLY DELIVERED. It cannot be edited.");
         }
+
+        $this->normalizeOrderInputIdentifiers($request, $tenantId);
 
         $validated = $request->validate([
             'po_number' => 'required|string|max:100',
             'order_date' => 'required|date',
             'payment_terms' => 'nullable|string|max:100',
             'advance_required' => 'nullable|numeric|min:0',
+            'salesperson_id' => ['nullable', Rule::exists('users', 'id')->where('tenant_id', $tenantId)],
             'revision_reason' => 'nullable|string|max:500',
             'notes' => 'nullable|string',
             'items' => 'required|array|min:1',
             'items.*.id' => 'nullable|integer',
-            'items.*.product_id' => 'required|exists:products,id',
+            'items.*.product_id' => ['required', Rule::exists('products', 'id')->where('tenant_id', $tenantId)],
             'items.*.order_qty' => 'required|numeric|min:0.01',
             'items.*.rate' => 'required|numeric|min:0.01',
         ]);
 
         DB::beginTransaction();
         try {
-            // Automatically capture immutable revision snapshot before applying modifications
             $revisionReason = trim($request->input('revision_reason') ?? '');
             if (empty($revisionReason)) {
                 $revisionReason = 'Order amendment / terms revision';
@@ -233,7 +359,7 @@ class OrderController extends Controller
                 $newStatus = 'ADVANCE_PENDING';
             }
 
-            $order->update([
+            $orderUpdate = [
                 'po_number' => $validated['po_number'],
                 'po_date' => Carbon::parse($validated['order_date']),
                 'order_date' => Carbon::parse($validated['order_date']),
@@ -244,7 +370,13 @@ class OrderController extends Controller
                 'status' => $newStatus,
                 'payment_terms' => $validated['payment_terms'] ?? '30 Days Credit',
                 'notes' => $validated['notes'] ?? null,
-            ]);
+            ];
+
+            if (! empty($validated['salesperson_id']) && auth()->user()?->isAdmin()) {
+                $orderUpdate['salesperson_id'] = (int) $validated['salesperson_id'];
+            }
+
+            $order->update($orderUpdate);
 
             $existingItemMap = $order->items->keyBy('id');
             $submittedItemIds = [];
@@ -256,7 +388,6 @@ class OrderController extends Controller
                 $rate = (float) $itemData['rate'];
 
                 if ($itemId && isset($existingItemMap[$itemId])) {
-                    // Update existing line item (preserving historic shipments)
                     $existing = $existingItemMap[$itemId];
                     $shipped = (float) $existing->shipped_qty;
 
@@ -280,8 +411,8 @@ class OrderController extends Controller
 
                     $submittedItemIds[] = $existing->id;
                 } else {
-                    // New line item (e.g. price revision tier or additional cut)
                     $newItem = SalesOrderItem::create([
+                        'tenant_id' => $tenantId,
                         'sales_order_id' => $order->id,
                         'product_id' => $pId,
                         'order_qty' => $qty,
@@ -296,7 +427,6 @@ class OrderController extends Controller
                 }
             }
 
-            // Remove any line items deleted by user (only if 0 shipped quantity)
             foreach ($order->items as $it) {
                 if (! in_array($it->id, $submittedItemIds)) {
                     if ($it->shipped_qty > 0) {
@@ -308,13 +438,13 @@ class OrderController extends Controller
                 }
             }
 
-            // Re-evaluate overall order status
             $totalShipped = $order->items()->sum('shipped_qty');
             $totalBalance = $order->items()->sum('balance_qty');
-            $newOrderStatus = $totalShipped <= 0 ? 'CONFIRMED' : ($totalBalance <= 0 ? 'COMPLETED' : 'PARTIALLY_DISPATCHED');
+            $newOrderStatus = $totalShipped <= 0 ? $newStatus : ($totalBalance <= 0 ? 'COMPLETED' : 'PARTIALLY_DISPATCHED');
             $order->update(['status' => $newOrderStatus]);
 
             ActivityLog::create([
+                'tenant_id' => $tenantId,
                 'customer_id' => $order->customer_id,
                 'activity_type' => 'NOTE',
                 'title' => "Purchase Order Revised to Rev {$order->revision_number} ({$order->order_number})",
@@ -323,24 +453,33 @@ class OrderController extends Controller
 
             DB::commit();
 
+            try {
+                app(ReorderOpportunityService::class)->evaluateForOrder($order->fresh());
+            } catch (\Throwable $reorderErr) {
+                Log::warning('Non-critical reorder evaluation failed after order update: '.$reorderErr->getMessage(), [
+                    'order_id' => $order->id,
+                ]);
+            }
+
             return redirect()->route('orders.index')->with('success', "✓ Purchase Order {$order->order_number} revised to Rev {$order->revision_number} successfully! (Previous version safely archived to history)");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to update sales order #{$id}: ".$e->getMessage(), [
+            Log::error("Failed to update sales order #{$order->id}: ".$e->getMessage(), [
                 'exception' => $e,
-                'request' => $request->all(),
             ]);
 
             return back()->withInput()->with('error', 'Failed to update order: '.$e->getMessage());
         }
     }
 
-    public function revisions($id)
+    public function revisions(SalesOrder $order)
     {
-        $order = SalesOrder::with(['customer', 'items.product', 'revisions'])->findOrFail($id);
+        $this->authorize('view', $order);
+
+        $order->load(['customer', 'items.product', 'revisions']);
 
         return response()->json([
-            'order_id' => $order->id,
+            'order_public_id' => $order->public_id,
             'order_number' => $order->order_number,
             'po_number' => $order->po_number,
             'current_revision' => (int) ($order->revision_number ?? 0),
@@ -354,8 +493,7 @@ class OrderController extends Controller
                 'payment_terms' => $order->payment_terms,
                 'notes' => $order->notes,
                 'items' => $order->items->map(fn ($it) => [
-                    'id' => $it->id,
-                    'product_id' => $it->product_id,
+                    'product_key' => $it->product?->public_id ?? (string) $it->product_id,
                     'product_name' => $it->product?->product_name ?? 'N/A',
                     'product_code' => $it->product?->product_code ?? '',
                     'order_qty' => (float) $it->order_qty,
@@ -365,37 +503,52 @@ class OrderController extends Controller
                     'balance_qty' => (float) $it->balance_qty,
                 ]),
             ],
-            'history' => $order->revisions->map(fn ($rev) => [
-                'id' => $rev->id,
-                'revision_number' => $rev->revision_number,
-                'revision_reason' => $rev->revision_reason,
-                'revised_by_name' => $rev->revised_by_name,
-                'created_at' => $rev->created_at ? $rev->created_at->format('d M Y, h:i A') : null,
-                'snapshot' => $rev->snapshot,
-            ]),
+            'history' => $order->revisions->map(function ($rev) {
+                $snapshot = is_array($rev->snapshot) ? $rev->snapshot : [];
+                if (isset($snapshot['items']) && is_array($snapshot['items'])) {
+                    $productPublicIds = Product::whereIn('id', collect($snapshot['items'])->pluck('product_id')->filter()->unique())
+                        ->pluck('public_id', 'id');
+
+                    $snapshot['items'] = collect($snapshot['items'])->map(function ($item) use ($productPublicIds) {
+                        $pid = $item['product_id'] ?? null;
+                        $item['product_key'] = $pid && isset($productPublicIds[$pid]) ? $productPublicIds[$pid] : (string) ($pid ?? '');
+                        unset($item['id'], $item['product_id']);
+
+                        return $item;
+                    })->all();
+                }
+                unset($snapshot['customer_id']);
+
+                return [
+                    'rev_key' => 'rev-'.$rev->revision_number,
+                    'revision_number' => $rev->revision_number,
+                    'revision_reason' => $rev->revision_reason,
+                    'revised_by_name' => $rev->revised_by_name,
+                    'created_at' => $rev->created_at ? $rev->created_at->format('d M Y, h:i A') : null,
+                    'snapshot' => $snapshot,
+                ];
+            }),
         ]);
     }
 
-    public function destroy($id)
+    public function destroy(SalesOrder $order)
     {
-        $order = SalesOrder::with(['items', 'shipments', 'invoices'])->findOrFail($id);
+        $this->authorize('delete', $order);
 
-        // RULE 1: Cannot delete if fully delivered
+        $order->load(['items', 'shipments', 'invoices']);
+
         if ($order->isFullyDelivered() || $order->status === 'COMPLETED') {
             return back()->with('error', "🚫 Disallowed: Purchase Order {$order->order_number} has already been FULLY DELIVERED. It cannot be deleted.");
         }
 
-        // RULE 2: Cannot delete if active shipments exist
         if ($order->shipments()->count() > 0) {
             return back()->with('error', "🚫 Disallowed: Cannot delete PO {$order->order_number} because {$order->shipments()->count()} shipment(s) have already been dispatched against it.");
         }
 
-        // RULE 3: Cannot delete if invoices exist
         if ($order->invoices()->count() > 0) {
             return back()->with('error', "🚫 Disallowed: Cannot delete PO {$order->order_number} because tax invoice(s) have already been issued against it.");
         }
 
-        // RULE 4: Cannot delete if advance payment has been recorded
         if ((float) $order->advance_received > 0 || $order->advanceReceipts()->count() > 0) {
             return back()->with('error', "🚫 Disallowed: Cannot delete PO {$order->order_number} because an advance payment of ".formatINR($order->advance_received).' has already been recorded against it.');
         }
@@ -404,12 +557,13 @@ class OrderController extends Controller
         try {
             $orderNo = $order->order_number;
             $custId = $order->customer_id;
+            $tenantId = $order->tenant_id;
 
-            // Delete line items and order
             $order->items()->delete();
             $order->delete();
 
             ActivityLog::create([
+                'tenant_id' => $tenantId,
                 'customer_id' => $custId,
                 'activity_type' => 'NOTE',
                 'title' => "Purchase Order Deleted ({$orderNo})",
@@ -421,7 +575,7 @@ class OrderController extends Controller
             return redirect()->route('orders.index')->with('success', "✓ Purchase Order {$orderNo} has been deleted.");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to delete sales order #{$id}: ".$e->getMessage(), [
+            Log::error("Failed to delete sales order #{$order->id}: ".$e->getMessage(), [
                 'exception' => $e,
             ]);
 
@@ -429,12 +583,11 @@ class OrderController extends Controller
         }
     }
 
-    /**
-     * Record an advance payment received against this Sales Order (PO).
-     */
-    public function recordAdvance(Request $request, $id)
+    public function recordAdvance(Request $request, SalesOrder $order)
     {
-        $order = SalesOrder::with(['customer', 'invoices'])->findOrFail($id);
+        $this->authorize('recordAdvance', $order);
+
+        $order->load(['customer', 'invoices']);
 
         if (! $request->has('amount_received') && $request->has('amount')) {
             $request->merge(['amount_received' => $request->input('amount')]);
@@ -442,7 +595,7 @@ class OrderController extends Controller
 
         $validated = $request->validate([
             'amount_received' => 'required|numeric|min:0.01',
-            'payment_mode' => 'required|string',
+            'payment_mode' => 'required|string|max:100',
             'reference_number' => 'nullable|string|max:100',
             'receipt_date' => 'required|date',
             'remarks' => 'nullable|string|max:500',
@@ -465,7 +618,6 @@ class OrderController extends Controller
                 $validated['receipt_date']
             );
 
-            // Synchronize customer outstanding balance accounting for unadjusted advance
             $cust = $order->customer;
             if ($cust) {
                 $cust->recalculateOutstandingAmount();
@@ -476,12 +628,81 @@ class OrderController extends Controller
             return back()->with('success', '✓ Advance payment of '.formatINR($amt)." recorded against PO {$order->order_number} via {$receipt->payment_mode} (Ref: {$receipt->receipt_number})!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to record advance on sales order #{$id}: ".$e->getMessage(), [
+            Log::error("Failed to record advance on sales order #{$order->id}: ".$e->getMessage(), [
                 'exception' => $e,
-                'request' => $request->all(),
             ]);
 
             return back()->withInput()->with('error', 'Failed to record advance: '.$e->getMessage());
         }
+    }
+
+    private function normalizeOrderInputIdentifiers(Request $request, int $tenantId): void
+    {
+        $updates = [];
+
+        if ($request->has('customer_id')) {
+            $updates['customer_id'] = $this->resolveTenantRecordId(Customer::class, $request->input('customer_id'), $tenantId);
+        }
+
+        if ($request->has('salesperson_id')) {
+            $updates['salesperson_id'] = $this->resolveTenantRecordId(User::class, $request->input('salesperson_id'), $tenantId);
+        }
+
+        if (is_array($request->input('items'))) {
+            $items = $request->input('items');
+            foreach ($items as $idx => $item) {
+                if (is_array($item) && array_key_exists('product_id', $item)) {
+                    $items[$idx]['product_id'] = $this->resolveTenantRecordId(Product::class, $item['product_id'], $tenantId);
+                }
+            }
+            $updates['items'] = $items;
+        }
+
+        if (! empty($updates)) {
+            $request->merge($updates);
+        }
+    }
+
+    private function resolveTenantRecordId(string $modelClass, mixed $identifier, int $tenantId): mixed
+    {
+        if ($identifier === null || $identifier === '') {
+            return null;
+        }
+
+        $raw = trim((string) $identifier);
+        if (preg_match('/^[a-f0-9]{32}$/', $raw)) {
+            $resolvedId = $modelClass::where('tenant_id', $tenantId)
+                ->where('public_id', $raw)
+                ->value('id');
+
+            return $resolvedId !== null ? (int) $resolvedId : -1;
+        }
+
+        return $identifier;
+    }
+
+    private function generateUniqueOrderSuffix(string $basePo, int $tenantId): string
+    {
+        $existingNumbers = SalesOrder::where('tenant_id', $tenantId)
+            ->where('order_number', 'like', $basePo.'-%')
+            ->pluck('order_number');
+
+        $maxSeq = 0;
+        foreach ($existingNumbers as $num) {
+            if (preg_match('/^'.preg_quote($basePo, '/').'-(\d+)$/', $num, $m)) {
+                $val = (int) $m[1];
+                if ($val > $maxSeq) {
+                    $maxSeq = $val;
+                }
+            }
+        }
+
+        $seq = $maxSeq + 1;
+        do {
+            $candidate = $basePo.'-'.str_pad((string) $seq, 2, '0', STR_PAD_LEFT);
+            $seq++;
+        } while (SalesOrder::where('tenant_id', $tenantId)->where('order_number', $candidate)->exists());
+
+        return $candidate;
     }
 }

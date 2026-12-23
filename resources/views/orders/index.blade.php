@@ -41,19 +41,21 @@
                 <span>🧾</span>
                 <span>Tax Invoices</span>
             </a>
-            <button
-                @click="openNewOrderModal()"
-                class="px-5 py-2.5 rounded-full text-xs font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] border border-[#c8f043] shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
-            >
-                <span class="text-[#091315] font-black">+</span>
-                <span>Create Sales Order (PO)</span>
-            </button>
+            @can('create', \App\Models\SalesOrder::class)
+                <button
+                    type="button"
+                    @click="openNewOrderModal()"
+                    class="px-5 py-2.5 rounded-full text-xs font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] border border-[#c8f043] shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+                >
+                    <span class="text-[#091315] font-black">+</span>
+                    <span>Create Sales Order (PO)</span>
+                </button>
+            @endcan
         </div>
     </div>
 
     <!-- 2. EXECUTIVE FULFILLMENT KPI BAR -->
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <!-- KPI 1: Total Order Book Value -->
         <div class="bg-white p-6 rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] relative overflow-hidden flex flex-col justify-between">
             <div class="flex items-start justify-between">
                 <div>
@@ -70,7 +72,6 @@
             </div>
         </div>
 
-        <!-- KPI 2: Dispatched Material Volume -->
         <div class="bg-white p-6 rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] relative overflow-hidden flex flex-col justify-between">
             <div class="flex items-start justify-between">
                 <div>
@@ -92,7 +93,6 @@
             </div>
         </div>
 
-        <!-- KPI 3: Pending Fulfillment Backlog -->
         <div class="bg-white p-6 rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] relative overflow-hidden flex flex-col justify-between">
             <div class="flex items-start justify-between">
                 <div>
@@ -111,7 +111,6 @@
             </div>
         </div>
 
-        <!-- KPI 4: Contract Pipeline Status -->
         <div class="bg-white p-6 rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] relative overflow-hidden flex flex-col justify-between">
             <div class="flex items-start justify-between">
                 <div>
@@ -133,109 +132,129 @@
         </div>
     </div>
 
-    <!-- 3. SEARCH, STATUS TABS & CUSTOMER FILTER -->
+    <!-- 3. SERVER-SIDE SEARCH, STATUS TABS & CUSTOMER FILTER -->
     <div class="bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] space-y-3">
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <!-- Status Tabs -->
             <div class="flex flex-wrap items-center gap-1.5">
-                <button
-                    type="button"
-                    @click="activeTab = 'ALL'"
-                    :class="activeTab === 'ALL' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80'"
-                    class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
+                <a
+                    href="{{ route('orders.index', array_filter(['q' => $search, 'customer' => $customerFilter, 'status' => 'ALL'])) }}"
+                    class="px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 font-display {{ $status === 'ALL' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80' }}"
                 >
                     <span>All Orders</span>
-                    <span :class="activeTab === 'ALL' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-neutral-200 text-neutral-700'" class="px-2 py-0.5 rounded-full text-[10px] font-mono">{{ $totalOrdersCount }}</span>
-                </button>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-mono {{ $status === 'ALL' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-neutral-200 text-neutral-700' }}">{{ $totalOrdersCount }}</span>
+                </a>
 
-                <button
-                    type="button"
-                    @click="activeTab = 'PENDING'"
-                    :class="activeTab === 'PENDING' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80'"
-                    class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
+                <a
+                    href="{{ route('orders.index', array_filter(['q' => $search, 'customer' => $customerFilter, 'status' => 'PENDING'])) }}"
+                    class="px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 font-display {{ $status === 'PENDING' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80' }}"
                 >
                     <span>⏳ Pending Dispatch (0%)</span>
-                    <span :class="activeTab === 'PENDING' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-rose-100 text-rose-800'" class="px-2 py-0.5 rounded-full text-[10px] font-mono">{{ $pendingOrdersCount }}</span>
-                </button>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-mono {{ $status === 'PENDING' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-rose-100 text-rose-800' }}">{{ $pendingOrdersCount }}</span>
+                </a>
 
-                <button
-                    type="button"
-                    @click="activeTab = 'PARTIAL'"
-                    :class="activeTab === 'PARTIAL' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80'"
-                    class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
+                <a
+                    href="{{ route('orders.index', array_filter(['q' => $search, 'customer' => $customerFilter, 'status' => 'PARTIAL'])) }}"
+                    class="px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 font-display {{ $status === 'PARTIAL' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80' }}"
                 >
                     <span>🚚 In Progress / Partial</span>
-                    <span :class="activeTab === 'PARTIAL' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-blue-100 text-blue-800'" class="px-2 py-0.5 rounded-full text-[10px] font-mono">{{ $partialOrdersCount }}</span>
-                </button>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-mono {{ $status === 'PARTIAL' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-blue-100 text-blue-800' }}">{{ $partialOrdersCount }}</span>
+                </a>
 
-                <button
-                    type="button"
-                    @click="activeTab = 'COMPLETED'"
-                    :class="activeTab === 'COMPLETED' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80'"
-                    class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
+                <a
+                    href="{{ route('orders.index', array_filter(['q' => $search, 'customer' => $customerFilter, 'status' => 'COMPLETED'])) }}"
+                    class="px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 font-display {{ $status === 'COMPLETED' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80' }}"
                 >
                     <span>✅ 100% Fulfilled & Closed</span>
-                    <span :class="activeTab === 'COMPLETED' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-emerald-100 text-emerald-800'" class="px-2 py-0.5 rounded-full text-[10px] font-mono">{{ $completedOrdersCount }}</span>
-                </button>
+                    <span class="px-2 py-0.5 rounded-full text-[10px] font-mono {{ $status === 'COMPLETED' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-emerald-100 text-emerald-800' }}">{{ $completedOrdersCount }}</span>
+                </a>
             </div>
 
-            <!-- Search and Customer Filter -->
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full lg:max-w-md lg:ml-auto">
+            <!-- Search & Customer Filter Form -->
+            <form method="GET" action="{{ route('orders.index') }}" class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full lg:max-w-lg lg:ml-auto">
+                @if($status !== 'ALL')
+                    <input type="hidden" name="status" value="{{ $status }}">
+                @endif
                 <div class="relative flex-1">
                     <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-neutral-400 text-xs">🔍</span>
                     <input
                         type="text"
-                        x-model="searchQuery"
-                        placeholder="Search PO#, Customer, City, Product Cut..."
+                        name="q"
+                        value="{{ $search }}"
+                        placeholder="Search PO#, Customer, City, Product..."
                         class="w-full pl-8 pr-7 py-2 border border-neutral-200/80 rounded-full text-xs bg-[#F5F6F8] focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#091315] transition-all placeholder:text-neutral-400"
                     >
-                    <button
-                        x-show="searchQuery.length > 0"
-                        @click="searchQuery = ''"
-                        class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-neutral-400 hover:text-neutral-700 cursor-pointer text-xs"
-                    >✕</button>
+                    @if($search !== '')
+                        <a href="{{ route('orders.index', array_filter(['status' => $status !== 'ALL' ? $status : null, 'customer' => $customerFilter ?: null])) }}"
+                           class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-neutral-400 hover:text-neutral-700 text-xs">✕</a>
+                    @endif
                 </div>
 
                 <select
-                    x-model="customerFilter"
-                    class="px-4 py-2 border border-neutral-200/80 rounded-full text-xs bg-[#F5F6F8] focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#091315] font-medium w-full sm:max-w-[160px]"
+                    name="customer"
+                    onchange="this.form.submit()"
+                    class="px-4 py-2 border border-neutral-200/80 rounded-full text-xs bg-[#F5F6F8] focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#091315] font-medium w-full sm:max-w-[180px]"
                 >
                     <option value="">All Clients</option>
                     @foreach($customers as $c)
-                        <option value="{{ $c->id }}">{{ $c->company_name }}</option>
+                        <option value="{{ $c->public_id }}" {{ ($customerFilter === $c->public_id || (string) $customerFilter === (string) $c->id) ? 'selected' : '' }}>
+                            {{ $c->company_name }}
+                        </option>
                     @endforeach
                 </select>
-            </div>
+
+                <button type="submit" class="px-4 py-2 rounded-full text-xs font-bold text-white bg-[#091315] hover:bg-black transition-all cursor-pointer shrink-0">
+                    Filter
+                </button>
+            </form>
         </div>
     </div>
 
-    <!-- 4. ORDERS MASTER-DETAIL LIST -->
+    <!-- 4. ORDERS MASTER-DETAIL CARD STREAM (Zero Tables) -->
     <div class="space-y-4">
         @forelse($orders as $order)
             @php
                 $totalOrderQty = (float) $order->items->sum('order_qty');
-                $totalShippedQty = (float) $order->items->sum('shipped_qty');
+                $totalShippedQtyItem = (float) $order->items->sum('shipped_qty');
                 $totalBalanceQty = (float) $order->items->sum('balance_qty');
-                $pct = $totalOrderQty > 0 ? round(($totalShippedQty / $totalOrderQty) * 100) : 0;
+                $pct = $totalOrderQty > 0 ? round(($totalShippedQtyItem / $totalOrderQty) * 100) : 0;
                 $isDelivered = ($totalBalanceQty <= 0 && $totalOrderQty > 0) || $order->status === 'COMPLETED';
-                $isUnshipped = ($totalShippedQty == 0);
-                $isPartial = ($totalShippedQty > 0 && $totalBalanceQty > 0);
-                $statusCategory = $isDelivered ? 'COMPLETED' : ($isPartial ? 'PARTIAL' : 'PENDING');
-                $hasShipments = $order->shipments->count() > 0 || $totalShippedQty > 0;
+                $isPartial = ($totalShippedQtyItem > 0 && $totalBalanceQty > 0);
+                $hasShipments = $order->shipments->count() > 0 || $totalShippedQtyItem > 0;
                 $hasInvoices = $order->invoices->count() > 0;
 
-                // Search keywords string for client-side instant filtering
-                $productNames = $order->items->map(fn($it) => $it->product->product_name . ' ' . $it->product->product_code)->join(' ');
-                $searchKeywords = strtolower("{$order->order_number} {$order->po_number} {$order->customer->company_name} {$order->customer->city} {$order->customer->state} {$productNames}");
+                $orderPayload = [
+                    'public_id' => $order->public_id,
+                    'order_number' => $order->order_number,
+                    'po_number' => $order->po_number,
+                    'order_date' => $order->order_date?->format('Y-m-d'),
+                    'order_date_formatted' => $order->order_date_formatted,
+                    'payment_terms' => $order->payment_terms,
+                    'advance_required' => (float) $order->advance_required,
+                    'advance_received' => (float) $order->advance_received,
+                    'total_amount' => (float) $order->total_amount,
+                    'revision_number' => (int) ($order->revision_number ?? 0),
+                    'salesperson_public_id' => $order->salesperson?->public_id,
+                    'notes' => $order->notes,
+                    'customer' => $order->customer ? [
+                        'public_id' => $order->customer->public_id,
+                        'company_name' => $order->customer->company_name,
+                        'contact_person' => $order->customer->primary_contact_person,
+                        'phone' => $order->customer->primary_phone,
+                    ] : null,
+                    'items' => $order->items->map(fn ($it) => [
+                        'id' => $it->id,
+                        'product_public_id' => $it->product?->public_id ?? '',
+                        'product_name' => $it->product?->product_name ?? 'Product',
+                        'order_qty' => (float) $it->order_qty,
+                        'rate' => (float) $it->rate,
+                        'shipped_qty' => (float) $it->shipped_qty,
+                        'balance_qty' => (float) $it->balance_qty,
+                    ])->values()->all(),
+                ];
             @endphp
 
-            <div
-                x-show="matchesFilter('{{ $statusCategory }}', '{{ $order->customer_id }}', '{{ addslashes($searchKeywords) }}')"
-                x-transition:enter="transition ease-out duration-150"
-                x-transition:enter-start="opacity-0 transform scale-98"
-                x-transition:enter-end="opacity-100 transform scale-100"
-                class="bg-white rounded-2xl sm:rounded-3xl border border-neutral-200/80 hover:border-neutral-400 shadow-[0_2px_12px_rgba(0,0,0,0.02)] transition-all p-4 sm:p-6 lg:p-7 space-y-4 relative overflow-hidden group"
-            >
+            <div class="bg-white rounded-2xl sm:rounded-3xl border border-neutral-200/80 hover:border-neutral-400 shadow-[0_2px_12px_rgba(0,0,0,0.02)] transition-all p-4 sm:p-6 lg:p-7 space-y-4 relative overflow-hidden group">
                 <!-- TOP CONTRACT BADGE & CLIENT HEADER -->
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-neutral-100 pb-4">
                     <div class="flex items-start sm:items-center gap-3.5">
@@ -268,21 +287,29 @@
                                 @if($poDoc)
                                     <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-900 border border-blue-200 text-[10px] font-mono shadow-2xs">
                                         <span class="font-bold">📄 PO Document (v{{ $poDoc->current_version }})</span>
-                                        <a href="{{ route('documents.preview', $poDoc->id) }}" target="_blank" class="font-bold text-blue-700 hover:underline hover:text-blue-950 ml-0.5">View</a>
+                                        <a href="{{ route('documents.preview', $poDoc) }}" target="_blank" class="font-bold text-blue-700 hover:underline hover:text-blue-950 ml-0.5">View</a>
                                         <span class="text-blue-300">|</span>
-                                        <a href="{{ route('documents.download', $poDoc->id) }}" class="font-bold text-blue-700 hover:underline hover:text-blue-950">Download</a>
+                                        <a href="{{ route('documents.download', $poDoc) }}" class="font-bold text-blue-700 hover:underline hover:text-blue-950">Download</a>
                                     </div>
                                 @endif
-                                <span class="text-xs text-neutral-400 font-medium">· Contract Date: <b class="text-neutral-700">{{ $order->order_date->format('d M Y') }}</b></span>
+                                <span class="text-xs text-neutral-400 font-medium">· Contract Date: <b class="text-neutral-700">{{ $order->order_date?->format('d M Y') ?? '—' }}</b></span>
                             </div>
 
-                            <div class="flex items-center gap-2 text-xs">
-                                <a href="{{ route('customers.show', $order->customer_id) }}" class="font-black text-neutral-900 hover:text-[#091315] hover:underline font-display">
-                                    {{ $order->customer->company_name }}
-                                </a>
-                                <span class="text-neutral-300">•</span>
-                                <span class="text-neutral-500 font-medium">{{ $order->customer->city }}, {{ $order->customer->state }}</span>
-                                <span class="px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-600 font-mono text-[10px] font-bold border border-neutral-200/80">{{ $order->customer->customer_code }}</span>
+                            <div class="flex items-center gap-2 text-xs flex-wrap">
+                                @if($order->customer)
+                                    <a href="{{ route('customers.show', $order->customer) }}" class="font-black text-neutral-900 hover:text-[#091315] hover:underline font-display">
+                                        {{ $order->customer->company_name }}
+                                    </a>
+                                    <span class="text-neutral-300">•</span>
+                                    <span class="text-neutral-500 font-medium">{{ $order->customer->city }}, {{ $order->customer->state }}</span>
+                                    <span class="px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-600 font-mono text-[10px] font-bold border border-neutral-200/80">{{ $order->customer->customer_code }}</span>
+                                @else
+                                    <span class="font-bold text-neutral-500">Customer Unavailable</span>
+                                @endif
+                                @if($order->salesperson)
+                                    <span class="text-neutral-300">•</span>
+                                    <span class="text-[11px] font-mono text-neutral-500">Rep: <b class="text-neutral-700">{{ $order->salesperson->name }}</b></span>
+                                @endif
                             </div>
                         </div>
                     </div>
@@ -338,7 +365,7 @@
                         <div class="flex items-center gap-2 font-bold text-neutral-800">
                             <span>Fulfillment: <span class="font-mono font-black {{ $pct === 100 ? 'text-emerald-700' : 'text-[#091315]' }}">{{ $pct }}%</span></span>
                             <span class="text-neutral-300 font-normal">|</span>
-                            <span class="text-neutral-600 font-medium">Shipped: <b class="text-emerald-700 font-mono">{{ formatWeightMT($totalShippedQty) }}</b> of <b class="font-mono">{{ formatWeightMT($totalOrderQty) }}</b></span>
+                            <span class="text-neutral-600 font-medium">Shipped: <b class="text-emerald-700 font-mono">{{ formatWeightMT($totalShippedQtyItem) }}</b> of <b class="font-mono">{{ formatWeightMT($totalOrderQty) }}</b></span>
                         </div>
                         <div class="text-[11px] font-bold">
                             @if($totalBalanceQty > 0)
@@ -350,58 +377,57 @@
                     </div>
 
                     <div class="w-full bg-white rounded-full h-2 overflow-hidden border border-neutral-200/80">
-                        <div
-                            class="h-2 rounded-full transition-all duration-500 bg-[#091315]"
-                            style="width: {{ $pct }}%"
-                        ></div>
+                        <div class="h-2 rounded-full transition-all duration-500 bg-[#091315]" style="width: {{ $pct }}%"></div>
                     </div>
                 </div>
 
-                <!-- LINE ITEMS TABLE -->
-                <div class="overflow-x-auto rounded-2xl border border-neutral-200/80">
-                    <table class="w-full text-left text-xs border-collapse">
-                        <thead>
-                            <tr class="bg-neutral-50/80 text-neutral-600 border-b border-neutral-200/80 font-bold font-mono text-[10px] uppercase tracking-wider">
-                                <th class="py-2.5 px-3.5">Product Cut / SKU</th>
-                                <th class="py-2.5 px-3.5 text-right">Contract Qty</th>
-                                <th class="py-2.5 px-3.5 text-right">Rate / KG</th>
-                                <th class="py-2.5 px-3.5 text-right">Line Total</th>
-                                <th class="py-2.5 px-3.5 text-right text-emerald-800">Shipped Qty</th>
-                                <th class="py-2.5 px-3.5 text-right text-amber-800">Pending Qty</th>
-                                <th class="py-2.5 px-3.5 text-center">Status</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-neutral-100 bg-white">
-                            @foreach($order->items as $it)
-                                <tr class="hover:bg-[#F5F6F8]/80 transition-colors">
-                                    <td class="py-2.5 px-3.5 font-bold text-neutral-900">
-                                        {{ $it->product->product_name }}
-                                        <span class="text-[10px] text-neutral-400 font-mono block">{{ $it->product->product_code }}</span>
-                                    </td>
-                                    <td class="py-2.5 px-3.5 text-right font-mono font-bold text-neutral-900">{{ formatQuantity($it->order_qty) }}</td>
-                                    <td class="py-2.5 px-3.5 text-right font-mono text-neutral-600">₹{{ number_format($it->rate, 2) }}</td>
-                                    <td class="py-2.5 px-3.5 text-right font-mono font-bold text-neutral-900">{{ formatINR($it->order_qty * $it->rate) }}</td>
-                                    <td class="py-2.5 px-3.5 text-right font-mono font-bold text-emerald-600">{{ formatQuantity($it->shipped_qty) }}</td>
-                                    <td class="py-2.5 px-3.5 text-right font-mono font-bold {{ $it->balance_qty > 0 ? 'text-amber-600' : 'text-neutral-400' }}">{{ formatQuantity($it->balance_qty) }}</td>
-                                    <td class="py-2.5 px-3.5 text-center">
-                                        @if($it->balance_qty <= 0)
-                                            <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono uppercase">Shipped</span>
-                                        @elseif($it->shipped_qty > 0)
-                                            <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-blue-50 text-blue-800 border border-blue-200 font-mono uppercase">Partial</span>
-                                        @else
-                                            <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200 font-mono uppercase">Pending</span>
-                                        @endif
-                                    </td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
+                <!-- LINE ITEMS RESPONSIVE CARDS (Zero Tables) -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    @foreach($order->items as $it)
+                        <div class="p-3.5 rounded-2xl border border-neutral-200/80 bg-[#F5F6F8]/60 hover:bg-white transition-colors space-y-2.5">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <h4 class="font-bold text-xs text-neutral-900 truncate">{{ $it->product?->product_name ?? 'Product' }}</h4>
+                                    <span class="text-[10px] text-neutral-400 font-mono block">{{ $it->product?->product_code ?? '—' }}</span>
+                                </div>
+                                @if($it->balance_qty <= 0)
+                                    <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono uppercase shrink-0">Shipped</span>
+                                @elseif($it->shipped_qty > 0)
+                                    <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-blue-50 text-blue-800 border border-blue-200 font-mono uppercase shrink-0">Partial</span>
+                                @else
+                                    <span class="px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200 font-mono uppercase shrink-0">Pending</span>
+                                @endif
+                            </div>
+
+                            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs pt-2 border-t border-neutral-200/60">
+                                <div>
+                                    <span class="text-[9px] uppercase font-bold text-neutral-400 font-mono block">Contract</span>
+                                    <span class="font-mono font-bold text-neutral-900">{{ formatQuantity($it->order_qty) }}</span>
+                                </div>
+                                <div>
+                                    <span class="text-[9px] uppercase font-bold text-neutral-400 font-mono block">Rate</span>
+                                    <span class="font-mono text-neutral-700">₹{{ number_format($it->rate, 2) }}</span>
+                                </div>
+                                <div>
+                                    <span class="text-[9px] uppercase font-bold text-neutral-400 font-mono block">Line Total</span>
+                                    <span class="font-mono font-bold text-neutral-900">{{ formatINR($it->order_qty * $it->rate) }}</span>
+                                </div>
+                                <div>
+                                    <span class="text-[9px] uppercase font-bold text-emerald-700 font-mono block">Shipped</span>
+                                    <span class="font-mono font-bold text-emerald-600">{{ formatQuantity($it->shipped_qty) }}</span>
+                                </div>
+                                <div>
+                                    <span class="text-[9px] uppercase font-bold text-amber-700 font-mono block">Pending</span>
+                                    <span class="font-mono font-bold {{ $it->balance_qty > 0 ? 'text-amber-600' : 'text-neutral-400' }}">{{ formatQuantity($it->balance_qty) }}</span>
+                                </div>
+                            </div>
+                        </div>
+                    @endforeach
                 </div>
 
                 <!-- CONNECTED DOCUMENTS (SHIPMENT LRS & INVOICES) -->
                 @if($order->shipments->count() > 0 || $order->invoices->count() > 0)
                     <div class="p-3.5 bg-[#F5F6F8] rounded-2xl border border-neutral-200/60 flex flex-wrap items-center justify-between gap-3 text-xs">
-                        <!-- Linked Shipments -->
                         <div class="flex items-center gap-2 flex-wrap">
                             <span class="font-bold text-neutral-700 flex items-center gap-1 font-display">
                                 <span>🚚</span>
@@ -409,19 +435,18 @@
                             </span>
                             @forelse($order->shipments as $shp)
                                 <a
-                                    href="{{ route('shipments.index') }}"
+                                    href="{{ route('shipments.index', ['q' => $shp->lr_number]) }}"
                                     class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white border border-neutral-200/80 hover:border-[#091315] text-neutral-800 font-mono font-bold text-[11px] shadow-2xs transition-all"
-                                    title="{{ $shp->transporter_name }} · {{ $shp->shipment_date->format('d M Y') }}"
+                                    title="{{ $shp->transporter }} · {{ $shp->shipment_date?->format('d M Y') }}"
                                 >
                                     <span>LR-{{ $shp->lr_number }}</span>
-                                    <span class="text-[10px] text-neutral-400 font-normal">({{ $shp->shipment_date->format('d M') }})</span>
+                                    <span class="text-[10px] text-neutral-400 font-normal">({{ $shp->shipment_date?->format('d M') }})</span>
                                 </a>
                             @empty
                                 <span class="text-neutral-400 italic text-xs">No dispatches logged</span>
                             @endforelse
                         </div>
 
-                        <!-- Linked Invoices -->
                         <div class="flex items-center gap-2 flex-wrap">
                             <span class="font-bold text-neutral-700 flex items-center gap-1 font-display">
                                 <span>🧾</span>
@@ -429,9 +454,9 @@
                             </span>
                             @forelse($order->invoices as $inv)
                                 <a
-                                    href="{{ route('invoices.index') }}"
+                                    href="{{ route('invoices.index', ['q' => $inv->invoice_number]) }}"
                                     class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white border border-neutral-200/80 hover:border-[#091315] text-neutral-800 font-mono font-bold text-[11px] shadow-2xs transition-all"
-                                    title="Invoice Date: {{ $inv->invoice_date->format('d M Y') }}"
+                                    title="Invoice Date: {{ $inv->invoice_date?->format('d M Y') }}"
                                 >
                                     <span>{{ $inv->invoice_number }}</span>
                                     <span class="text-[10px] text-emerald-700 font-bold font-mono">({{ formatINR($inv->total_amount) }})</span>
@@ -453,25 +478,24 @@
                         @endif
                     </div>
 
-                    <!-- ACTION BUTTONS -->
                     <div class="flex flex-wrap items-center gap-2">
                         @if((float)$order->advance_received < (float)$order->total_amount && !$isDelivered)
-                            <!-- Record Advance Payment Trigger -->
-                            <button
-                                type="button"
-                                @click="openRecordAdvanceModal(@js($order))"
-                                class="px-3.5 py-1.5 rounded-full text-xs font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] border border-[#c8f043] transition-all flex items-center gap-1 cursor-pointer shadow-2xs active:scale-95"
-                                title="Record advance payment received against this PO"
-                            >
-                                <span class="font-black">+</span>
-                                <span>Record Advance</span>
-                            </button>
+                            @can('recordAdvance', $order)
+                                <button
+                                    type="button"
+                                    @click="openRecordAdvanceModal(@js($orderPayload))"
+                                    class="px-3.5 py-1.5 rounded-full text-xs font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] border border-[#c8f043] transition-all flex items-center gap-1 cursor-pointer shadow-2xs active:scale-95"
+                                    title="Record advance payment received against this PO"
+                                >
+                                    <span class="font-black">+</span>
+                                    <span>Record Advance</span>
+                                </button>
+                            @endcan
                         @endif
 
-                        <!-- WhatsApp Update -->
                         <button
                             type="button"
-                            @click="openWhatsAppDrawer(@js($order))"
+                            @click="openWhatsAppDrawer(@js($orderPayload))"
                             class="px-3.5 py-1.5 rounded-full text-xs font-bold text-emerald-900 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/80 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs"
                             title="Send professional WhatsApp order status to buyer"
                         >
@@ -480,10 +504,9 @@
                         </button>
 
                         @if($order->revisions->count() > 0)
-                            <!-- Revision History & Diff Trigger -->
                             <button
                                 type="button"
-                                @click="openRevisionHistoryModal({{ $order->id }})"
+                                @click="openRevisionHistoryModal(@js($order->public_id))"
                                 class="px-3.5 py-1.5 rounded-full text-xs font-bold text-neutral-800 bg-[#F5F6F8] hover:bg-neutral-100 border border-neutral-200/80 transition-all flex items-center gap-1.5 cursor-pointer shadow-2xs font-mono"
                                 title="View previous revision snapshots and side-by-side changes"
                             >
@@ -493,36 +516,37 @@
                         @endif
 
                         @if($isDelivered)
-                            <!-- 100% Fulfilled: Edit & Delete Locked -->
                             <span class="inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full text-xs font-bold text-neutral-500 bg-[#F5F6F8] border border-neutral-200/80 font-mono" title="Fully delivered contracts are locked to preserve accounting integrity">
                                 🔒 Fulfilled & Locked
                             </span>
                         @else
-                            <!-- Active PO: Edit Allowed -->
-                            <button
-                                type="button"
-                                @click="openEditOrderModal(@js($order))"
-                                class="px-3.5 py-1.5 rounded-full text-xs font-bold text-neutral-800 bg-[#F5F6F8] hover:bg-neutral-100 border border-neutral-200/80 transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
-                            >
-                                <span>✏️</span>
-                                <span>Edit PO</span>
-                            </button>
+                            @can('update', $order)
+                                <button
+                                    type="button"
+                                    @click="openEditOrderModal(@js($orderPayload))"
+                                    class="px-3.5 py-1.5 rounded-full text-xs font-bold text-neutral-800 bg-[#F5F6F8] hover:bg-neutral-100 border border-neutral-200/80 transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
+                                >
+                                    <span>✏️</span>
+                                    <span>Edit PO</span>
+                                </button>
+                            @endcan
 
                             @if(!$hasShipments && !$hasInvoices)
-                                <!-- No dispatches or invoices: Delete Allowed -->
-                                <form action="{{ route('orders.destroy', $order->id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete PO {{ $order->order_number }}?');">
-                                    @csrf
-                                    <button
-                                        type="submit"
-                                        class="px-3.5 py-1.5 rounded-full text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-all cursor-pointer flex items-center gap-1 shadow-2xs"
-                                    >
-                                        <span>🗑️</span>
-                                        <span>Delete</span>
-                                    </button>
-                                </form>
+                                @can('delete', $order)
+                                    <form action="{{ route('orders.destroy', $order) }}" method="POST" x-data="vertixFormSubmit()" @submit="if (!confirm('Are you sure you want to delete PO {{ $order->order_number }}?')) { $event.preventDefault(); return false; } return onSubmit($event);">
+                                        @csrf
+                                        <button
+                                            type="submit"
+                                            :disabled="isSubmitting"
+                                            class="px-3.5 py-1.5 rounded-full text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-all cursor-pointer flex items-center gap-1 shadow-2xs disabled:opacity-50"
+                                        >
+                                            <span>🗑️</span>
+                                            <span>Delete</span>
+                                        </button>
+                                    </form>
+                                @endcan
                             @endif
 
-                            <!-- Quick Dispatch Material Trigger -->
                             <a
                                 href="{{ route('shipments.index') }}"
                                 class="px-4 py-1.5 rounded-full text-xs font-bold text-white bg-[#091315] hover:bg-black shadow-2xs transition-all flex items-center gap-1.5 active:scale-95"
@@ -535,24 +559,19 @@
                 </div>
             </div>
         @empty
-            <div class="bg-white rounded-3xl border border-neutral-200/80 p-12 text-center shadow-[0_2px_12px_rgba(0,0,0,0.02)] space-y-3">
-                <div class="w-14 h-14 rounded-3xl bg-[#F5F6F8] text-[#091315] border border-neutral-200/80 flex items-center justify-center text-2xl mx-auto font-black shadow-inner">
-                    📑
-                </div>
-                <h3 class="text-base font-black text-neutral-900 font-display">No Purchase Orders Found</h3>
-                <p class="text-xs text-neutral-500 max-w-md mx-auto">
-                    Create buyer purchase orders to track fulfillment, multi-item dispatches, and tax invoicing.
-                </p>
-                <button
-                    @click="openNewOrderModal()"
-                    class="px-5 py-2.5 rounded-full text-xs font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] border border-[#c8f043] shadow-2xs transition-all cursor-pointer active:scale-95 inline-flex items-center gap-1.5"
-                >
-                    <span>+</span>
-                    <span>Create First Sales Order (PO)</span>
-                </button>
+            <div class="bg-white rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
+                <x-empty-state
+                    icon="📑"
+                    title="No Purchase Orders Found"
+                    description="Create buyer purchase orders to track fulfillment, multi-item dispatches, and tax invoicing."
+                    actionText="Create First Sales Order (PO)"
+                    actionClick="openNewOrderModal()"
+                />
             </div>
         @endforelse
     </div>
+
+    <x-pagination :paginator="$orders" label="sales orders" />
 
     <!-- 5. MULTI-ITEM CREATE SALES ORDER MODAL -->
     <template x-teleport="body">
@@ -568,20 +587,19 @@
                             <p class="text-[11px] text-[#D7FF53] font-mono">Multi-item buyer contract with automated fulfillment tracking</p>
                         </div>
                     </div>
-                    <button @click="isNewOrderOpen = false" class="text-neutral-400 hover:text-white cursor-pointer">✕</button>
+                    <button type="button" @click="isNewOrderOpen = false" class="text-neutral-400 hover:text-white cursor-pointer">✕</button>
                 </div>
 
-                <form action="{{ route('orders.store') }}" method="POST" enctype="multipart/form-data" class="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto flex-1" x-data="{ selectedPoFile: null }">
+                <form action="{{ route('orders.store') }}" method="POST" enctype="multipart/form-data" class="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto flex-1" x-data="{ ...vertixFormSubmit(), selectedPoFile: null }" @submit="onSubmit($event)">
                     @csrf
 
-                    <!-- Customer & PO Number -->
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <label class="block font-bold text-slate-700 mb-1">Customer Account *</label>
                             <select name="customer_id" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium" required>
                                 <option value="">-- Choose Buyer Account --</option>
                                 @foreach($customers as $c)
-                                    <option value="{{ $c->id }}" {{ old('customer_id') == $c->id ? 'selected' : '' }}>{{ $c->company_name }} ({{ $c->customer_code }}) · {{ $c->city }}</option>
+                                    <option value="{{ $c->public_id }}" {{ (old('customer_id') == $c->public_id || old('customer_id') == $c->id) ? 'selected' : '' }}>{{ $c->company_name }} ({{ $c->customer_code }}) · {{ $c->city }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -601,15 +619,14 @@
                         </div>
                     @endif
 
-                    <!-- Order Date, Payment Terms & Advance Required -->
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div>
                             <label class="block font-bold text-slate-700 mb-1">Order Contract Date *</label>
-                            <input type="date" name="order_date" value="{{ date('Y-m-d') }}" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium" required>
+                            <input type="date" name="order_date" value="{{ old('order_date', date('Y-m-d')) }}" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium" required>
                         </div>
                         <div>
                             <label class="block font-bold text-slate-700 mb-1">Payment Terms</label>
-                            <input type="text" name="payment_terms" value="30 Days Credit" placeholder="e.g. 50% Adv, 50% Delivery" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium">
+                            <input type="text" name="payment_terms" value="{{ old('payment_terms', '30 Days Credit') }}" placeholder="e.g. 50% Adv, 50% Delivery" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium">
                         </div>
                         <div>
                             <label class="block font-bold text-slate-700 mb-1">Advance Required (₹)</label>
@@ -617,7 +634,18 @@
                         </div>
                     </div>
 
-                    <!-- Multi-Product Line Items Section -->
+                    @if($salespeople->isNotEmpty())
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">Assigned Sales Representative</label>
+                            <select name="salesperson_id" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium bg-white">
+                                <option value="">Default (Logged-in User)</option>
+                                @foreach($salespeople as $sp)
+                                    <option value="{{ $sp->public_id }}" {{ old('salesperson_id') == $sp->public_id ? 'selected' : '' }}>{{ $sp->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    @endif
+
                     <div class="space-y-3 pt-2">
                         <div class="flex items-center justify-between">
                             <div>
@@ -649,9 +677,9 @@
                                     <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end pr-0 sm:pr-5">
                                         <div class="sm:col-span-5">
                                             <label class="block font-bold text-neutral-700 mb-1 text-[11px]" x-text="'Item #' + (idx + 1) + ' Product Cut *'"></label>
-                                            <select :name="'items[' + idx + '][product_id]'" x-model="item.product_id" @change="onProductSelect(item, $event)" class="w-full px-2.5 py-1.5 border border-neutral-300 rounded-xl font-medium text-xs bg-white focus:ring-2 focus:ring-[#091315] focus:outline-hidden" required>
+                                            <select :name="'items[' + idx + '][product_id]'" x-model="item.product_public_id" @change="onProductSelect(item, $event)" class="w-full px-2.5 py-1.5 border border-neutral-300 rounded-xl font-medium text-xs bg-white focus:ring-2 focus:ring-[#091315] focus:outline-hidden" required>
                                                 @foreach($products as $p)
-                                                    <option value="{{ $p->id }}" data-rate="{{ $p->standard_rate }}">{{ $p->product_name }} ({{ $p->product_code }})</option>
+                                                    <option value="{{ $p->public_id }}" data-rate="{{ $p->standard_rate }}">{{ $p->product_name }} ({{ $p->product_code }})</option>
                                                 @endforeach
                                             </select>
                                         </div>
@@ -676,7 +704,6 @@
                         </div>
                     </div>
 
-                    <!-- Live Total Weight & Value Summary -->
                     <div class="p-4 bg-[#091315] text-white rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-inner border border-neutral-800">
                         <div>
                             <span class="text-[10px] text-[#D7FF53] font-bold uppercase tracking-wider block font-mono">Estimated Total PO Value</span>
@@ -688,13 +715,11 @@
                         </div>
                     </div>
 
-                    <!-- Packaging / Delivery Notes -->
                     <div>
                         <label class="block font-bold text-neutral-700 mb-1">Packaging & Delivery Specifications</label>
-                        <textarea name="notes" rows="2" placeholder="e.g. 25 KG Poly-lined Corrugated Boxes. Moisture limit < 5.0%. Dispatch in weekly partial lots." class="w-full p-2.5 border border-neutral-300 rounded-xl text-xs focus:ring-2 focus:ring-[#091315] focus:outline-hidden"></textarea>
+                        <textarea name="notes" rows="2" placeholder="e.g. 25 KG Poly-lined Corrugated Boxes. Moisture limit < 5.0%. Dispatch in weekly partial lots." class="w-full p-2.5 border border-neutral-300 rounded-xl text-xs focus:ring-2 focus:ring-[#091315] focus:outline-hidden">{{ old('notes') }}</textarea>
                     </div>
 
-                    <!-- Customer PO Document Upload -->
                     <div class="p-3.5 bg-[#F5F6F8] rounded-2xl border border-neutral-200/80 space-y-2">
                         <div class="flex items-center justify-between">
                             <label class="block font-bold text-neutral-800 text-xs">Customer PO Document</label>
@@ -704,11 +729,11 @@
                             <label class="px-4 py-2 bg-white hover:bg-neutral-50 text-neutral-800 border border-neutral-300 rounded-xl font-bold text-xs cursor-pointer shadow-2xs inline-flex items-center gap-1.5 transition-all">
                                 <span>📎</span>
                                 <span>Choose File</span>
-                                <input 
-                                    type="file" 
-                                    name="po_document" 
-                                    accept=".pdf,.jpg,.jpeg,.png,.webp" 
-                                    class="hidden" 
+                                <input
+                                    type="file"
+                                    name="po_document"
+                                    accept=".pdf,.jpg,.jpeg,.png,.webp"
+                                    class="hidden"
                                     @change="selectedPoFile = $event.target.files[0]"
                                 >
                             </label>
@@ -716,7 +741,7 @@
                                 <div class="flex items-center gap-2 bg-white px-3 py-1.5 rounded-xl border border-neutral-200 text-xs shadow-2xs">
                                     <span class="font-mono text-neutral-700 font-bold truncate max-w-[220px]" x-text="selectedPoFile.name"></span>
                                     <span class="text-[10px] text-neutral-400 font-mono" x-text="'(' + (selectedPoFile.size / 1024 / 1024).toFixed(2) + ' MB)'"></span>
-                                    <button type="button" @click="selectedPoFile = null; $el.closest('.p-3.5').querySelector('input[type=file]').value = ''" class="text-neutral-400 hover:text-rose-600 font-bold ml-1 cursor-pointer" title="Remove selected file">✕</button>
+                                    <button type="button" @click="selectedPoFile = null; $el.closest('.p-3\\.5').querySelector('input[type=file]').value = ''" class="text-neutral-400 hover:text-rose-600 font-bold ml-1 cursor-pointer" title="Remove selected file">✕</button>
                                 </div>
                             </template>
                             <template x-if="!selectedPoFile">
@@ -727,8 +752,9 @@
 
                     <div class="pt-3 border-t border-neutral-100 flex justify-end gap-2 shrink-0">
                         <button type="button" @click="isNewOrderOpen = false" class="px-4 py-2 font-bold text-neutral-600 hover:bg-neutral-100 rounded-full cursor-pointer text-xs">Cancel</button>
-                        <button type="submit" class="px-5 py-2 font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] rounded-full shadow-2xs cursor-pointer transition-all border border-[#c8f043] text-xs">
-                            Create Sales Order (PO)
+                        <button type="submit" :disabled="isSubmitting" class="px-5 py-2 font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] rounded-full shadow-2xs cursor-pointer transition-all border border-[#c8f043] text-xs disabled:opacity-60 inline-flex items-center gap-1.5">
+                            <span x-show="isSubmitting" class="vertix-submit-spinner"></span>
+                            <span x-text="isSubmitting ? 'Creating...' : 'Create Sales Order (PO)'"></span>
                         </button>
                     </div>
                 </form>
@@ -750,13 +776,12 @@
                             <p class="text-[11px] text-[#D7FF53] font-mono" x-text="'Editing: ' + (editOrder.order_number || '')"></p>
                         </div>
                     </div>
-                    <button @click="isEditOrderOpen = false" class="text-neutral-400 hover:text-white cursor-pointer">✕</button>
+                    <button type="button" @click="isEditOrderOpen = false" class="text-neutral-400 hover:text-white cursor-pointer">✕</button>
                 </div>
 
-                <form :action="'/orders/' + editOrder.id + '/update'" method="POST" class="p-5 space-y-4 text-xs overflow-y-auto flex-1">
+                <form :action="'/orders/' + editOrder.public_id + '/update'" method="POST" class="p-5 space-y-4 text-xs overflow-y-auto flex-1" x-data="vertixFormSubmit()" @submit="onSubmit($event)">
                     @csrf
 
-                    <!-- PO Revision & Snapshot Protection Alert -->
                     <div class="p-3 bg-amber-50 rounded-2xl border border-amber-200 text-amber-950 flex items-start gap-2.5">
                         <span class="text-base">📑</span>
                         <div class="space-y-0.5 flex-1">
@@ -796,7 +821,18 @@
                         </div>
                     </div>
 
-                    <!-- Multi-Product Line Items in Edit -->
+                    @if($salespeople->isNotEmpty())
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">Assigned Sales Representative</label>
+                            <select name="salesperson_id" x-model="editOrder.salesperson_public_id" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium bg-white">
+                                <option value="">Keep Existing</option>
+                                @foreach($salespeople as $sp)
+                                    <option value="{{ $sp->public_id }}">{{ $sp->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    @endif
+
                     <div class="space-y-3 pt-2">
                         <div class="flex items-center justify-between">
                             <div>
@@ -819,9 +855,9 @@
                                     <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end pr-0 sm:pr-5">
                                         <div class="sm:col-span-5">
                                             <label class="block font-bold text-slate-700 mb-1 text-[11px]" x-text="'Item #' + (idx + 1) + ' Product Cut'"></label>
-                                            <select :name="'items[' + idx + '][product_id]'" x-model="item.product_id" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-medium text-xs bg-white" required>
+                                            <select :name="'items[' + idx + '][product_id]'" x-model="item.product_public_id" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-medium text-xs bg-white" required>
                                                 @foreach($products as $p)
-                                                    <option value="{{ $p->id }}">{{ $p->product_name }} ({{ $p->product_code }})</option>
+                                                    <option value="{{ $p->public_id }}">{{ $p->product_name }} ({{ $p->product_code }})</option>
                                                 @endforeach
                                             </select>
                                         </div>
@@ -845,7 +881,6 @@
                                         </span>
                                     </div>
 
-                                    <!-- Delete Item Button (Only if 0 shipped) -->
                                     <button
                                         type="button"
                                         x-show="editItems.length > 1 && (!item.shipped_qty || item.shipped_qty <= 0)"
@@ -860,7 +895,6 @@
                         </div>
                     </div>
 
-                    <!-- Live Total Order Value Preview -->
                     <div class="p-4 bg-slate-900 text-white rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2 shadow-inner">
                         <div>
                             <span class="text-[11px] text-slate-400 font-medium uppercase tracking-wider block">Updated Total PO Value</span>
@@ -872,7 +906,6 @@
                         </div>
                     </div>
 
-                    <!-- Reason for Revision / Amendment -->
                     <div class="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
                         <div class="flex items-center justify-between">
                             <label class="block font-bold text-slate-800 text-xs">
@@ -908,8 +941,9 @@
 
                     <div class="pt-3 border-t border-neutral-100 flex justify-end gap-2 shrink-0">
                         <button type="button" @click="isEditOrderOpen = false" class="px-4 py-2 font-bold text-neutral-600 hover:bg-neutral-100 rounded-full cursor-pointer text-xs">Cancel</button>
-                        <button type="submit" class="px-5 py-2 font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] rounded-full shadow-2xs cursor-pointer transition-all border border-[#c8f043] text-xs">
-                            Save Changes
+                        <button type="submit" :disabled="isSubmitting" class="px-5 py-2 font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] rounded-full shadow-2xs cursor-pointer transition-all border border-[#c8f043] text-xs disabled:opacity-60 inline-flex items-center gap-1.5">
+                            <span x-show="isSubmitting" class="vertix-submit-spinner"></span>
+                            <span x-text="isSubmitting ? 'Saving...' : 'Save Changes'"></span>
                         </button>
                     </div>
                 </form>
@@ -929,7 +963,7 @@
                             <p class="text-[11px] text-[#D7FF53] font-mono" x-text="whatsAppData.recipientName + ' (' + (whatsAppData.orderNumber || '') + ')'"></p>
                         </div>
                     </div>
-                    <button @click="isWhatsAppOpen = false" class="text-neutral-400 hover:text-white cursor-pointer">✕</button>
+                    <button type="button" @click="isWhatsAppOpen = false" class="text-neutral-400 hover:text-white cursor-pointer">✕</button>
                 </div>
 
                 <div class="p-5 space-y-4">
@@ -971,11 +1005,10 @@
         </div>
     </template>
 
-    <!-- 8. REVISION HISTORY & AUDIT DIFF MODAL -->
+    <!-- 8. REVISION HISTORY & AUDIT DIFF MODAL (Card-based, Zero Tables) -->
     <template x-teleport="body">
         <div x-show="isRevisionModalOpen" x-cloak class="fixed inset-0 z-[100] bg-black/60 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
             <div @click.outside="isRevisionModalOpen = false" class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-neutral-200/80 w-full max-w-4xl overflow-hidden max-h-[92vh] flex flex-col text-xs">
-                <!-- Modal Header -->
                 <div class="p-4 sm:p-5 bg-[#091315] text-white flex items-center justify-between shrink-0">
                     <div class="flex items-center gap-2.5">
                         <div class="w-9 h-9 rounded-2xl bg-[#D7FF53]/20 border border-[#D7FF53]/30 text-[#D7FF53] flex items-center justify-center text-lg font-bold">
@@ -991,40 +1024,34 @@
                             <p class="text-[11px] text-[#D7FF53] font-mono">Immutable version timeline, quantity amendments & price change audit</p>
                         </div>
                     </div>
-                    <button @click="isRevisionModalOpen = false" class="text-neutral-400 hover:text-white cursor-pointer text-base">✕</button>
+                    <button type="button" @click="isRevisionModalOpen = false" class="text-neutral-400 hover:text-white cursor-pointer text-base">✕</button>
                 </div>
 
-                <!-- Modal Body -->
                 <div class="p-5 overflow-y-auto flex-1 space-y-5">
-                    <!-- Loading state -->
                     <div x-show="revisionLoading" class="py-16 text-center space-y-3">
                         <div class="w-8 h-8 border-3 border-amber-500 border-t-transparent rounded-full animate-spin mx-auto"></div>
                         <p class="text-slate-500 font-medium">Loading revision history & diff snapshot...</p>
                     </div>
 
-                    <!-- Content state -->
                     <div x-show="!revisionLoading && revisionData" class="space-y-5">
-                        <!-- Version Selection Tabs -->
                         <div>
                             <div class="text-[11px] uppercase font-bold text-slate-400 tracking-wider mb-2">Version Timeline</div>
                             <div class="flex flex-wrap gap-2">
-                                <!-- Current Active Version Tab -->
                                 <button
                                     type="button"
-                                    @click="selectedRevId = 'current'"
-                                    :class="selectedRevId === 'current' ? 'bg-slate-900 text-white shadow-xs' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'"
+                                    @click="selectedRevKey = 'current'"
+                                    :class="selectedRevKey === 'current' ? 'bg-slate-900 text-white shadow-xs' : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'"
                                     class="px-3.5 py-2 rounded-xl font-bold flex items-center gap-2 cursor-pointer transition-all"
                                 >
                                     <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
                                     <span x-text="'Rev ' + (revisionData?.current_revision || 0) + ' (Active / Current)'"></span>
                                 </button>
 
-                                <!-- Historical Snapshots -->
-                                <template x-for="(hist, hIdx) in (revisionData?.history || [])" :key="hist.id">
+                                <template x-for="hist in (revisionData?.history || [])" :key="hist.rev_key">
                                     <button
                                         type="button"
-                                        @click="selectedRevId = hist.id"
-                                        :class="selectedRevId === hist.id ? 'bg-amber-600 text-white shadow-xs' : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200'"
+                                        @click="selectedRevKey = hist.rev_key"
+                                        :class="selectedRevKey === hist.rev_key ? 'bg-amber-600 text-white shadow-xs' : 'bg-amber-50 text-amber-900 hover:bg-amber-100 border border-amber-200'"
                                         class="px-3.5 py-2 rounded-xl font-bold flex items-center gap-2 cursor-pointer transition-all"
                                     >
                                         <span>📜</span>
@@ -1035,7 +1062,6 @@
                             </div>
                         </div>
 
-                        <!-- Selected Version Details & Reason -->
                         <div class="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
                             <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-200 pb-3">
                                 <div>
@@ -1069,70 +1095,67 @@
                             </div>
                         </div>
 
-                        <!-- Side-by-Side Diff Table if comparing a historical snapshot against current -->
-                        <div class="space-y-2">
+                        <!-- Side-by-Side Diff Cards (Zero Tables) -->
+                        <div class="space-y-2.5">
                             <div class="flex items-center justify-between">
                                 <h4 class="font-bold text-slate-900 text-xs flex items-center gap-1.5">
                                     <span>📊</span>
-                                    <span x-text="selectedRevId === 'current' ? 'Current Line Items' : 'Comparison: Snapshot vs Current Active Order'"></span>
+                                    <span x-text="selectedRevKey === 'current' ? 'Current Line Items' : 'Comparison: Snapshot vs Current Active Order'"></span>
                                 </h4>
-                                <template x-if="selectedRevId !== 'current'">
+                                <template x-if="selectedRevKey !== 'current'">
                                     <span class="text-[11px] text-slate-500">
                                         Comparing <b class="text-amber-700" x-text="'Rev ' + (getSelectedSnapshot()?.revision_number || 0)"></b> with <b class="text-slate-900" x-text="'Rev ' + (revisionData?.current_revision || 0)"></b>
                                     </span>
                                 </template>
                             </div>
 
-                            <div class="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-                                <table class="w-full text-left border-collapse text-xs">
-                                    <thead>
-                                        <tr class="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                                            <th class="py-2.5 px-3">Product Cut</th>
-                                            <template x-if="selectedRevId !== 'current'">
-                                                <th class="py-2.5 px-3 text-right">Snapshot Qty</th>
+                            <div class="space-y-2">
+                                <template x-for="item in getComparisonItems()" :key="item.product_key">
+                                    <div class="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-2">
+                                        <div class="flex items-center justify-between gap-2">
+                                            <div>
+                                                <div class="font-bold text-slate-900" x-text="item.product_name"></div>
+                                                <div class="text-[10px] text-slate-400 font-mono" x-text="item.product_code"></div>
+                                            </div>
+                                            <template x-if="selectedRevKey !== 'current'">
+                                                <span :class="item.qty_diff < 0 ? 'text-rose-600 bg-rose-50 border-rose-200' : (item.qty_diff > 0 ? 'text-emerald-600 bg-emerald-50 border-emerald-200' : 'text-slate-500 bg-slate-50 border-slate-200')"
+                                                      class="px-2.5 py-0.5 rounded-full border font-mono font-bold text-[10px]"
+                                                      x-text="(item.qty_diff > 0 ? '+' : '') + Number(item.qty_diff || 0).toLocaleString('en-IN') + ' KG Diff'"></span>
                                             </template>
-                                            <th class="py-2.5 px-3 text-right" x-text="selectedRevId !== 'current' ? 'Current Qty' : 'Order Qty'"></th>
-                                            <template x-if="selectedRevId !== 'current'">
-                                                <th class="py-2.5 px-3 text-right">Qty Diff</th>
+                                        </div>
+                                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-2 border-t border-slate-100 text-[11px]">
+                                            <template x-if="selectedRevKey !== 'current'">
+                                                <div>
+                                                    <span class="text-[9px] uppercase font-bold text-slate-400 block">Snapshot Qty</span>
+                                                    <span class="font-mono text-slate-600 font-bold" x-text="Number(item.snap_qty || 0).toLocaleString('en-IN') + ' KG'"></span>
+                                                </div>
                                             </template>
-                                            <template x-if="selectedRevId !== 'current'">
-                                                <th class="py-2.5 px-3 text-right">Snapshot Rate</th>
+                                            <div>
+                                                <span class="text-[9px] uppercase font-bold text-slate-400 block" x-text="selectedRevKey !== 'current' ? 'Current Qty' : 'Order Qty'"></span>
+                                                <span class="font-mono font-bold text-slate-900" x-text="Number(item.curr_qty || 0).toLocaleString('en-IN') + ' KG'"></span>
+                                            </div>
+                                            <template x-if="selectedRevKey !== 'current'">
+                                                <div>
+                                                    <span class="text-[9px] uppercase font-bold text-slate-400 block">Snapshot Rate</span>
+                                                    <span class="font-mono text-slate-600 font-bold" x-text="'₹' + Number(item.snap_rate || 0).toLocaleString('en-IN')"></span>
+                                                </div>
                                             </template>
-                                            <th class="py-2.5 px-3 text-right" x-text="selectedRevId !== 'current' ? 'Current Rate' : 'Rate / KG'"></th>
-                                            <th class="py-2.5 px-3 text-right">Line Total</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody class="divide-y divide-slate-100">
-                                        <template x-for="item in getComparisonItems()" :key="item.product_id">
-                                            <tr class="hover:bg-slate-50/70 transition-colors">
-                                                <td class="py-2.5 px-3">
-                                                    <div class="font-bold text-slate-900" x-text="item.product_name"></div>
-                                                    <div class="text-[10px] text-slate-400 font-mono" x-text="item.product_code"></div>
-                                                </td>
-                                                <template x-if="selectedRevId !== 'current'">
-                                                    <td class="py-2.5 px-3 text-right font-mono text-slate-600" x-text="Number(item.snap_qty || 0).toLocaleString('en-IN') + ' KG'"></td>
-                                                </template>
-                                                <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-900" x-text="Number(item.curr_qty || 0).toLocaleString('en-IN') + ' KG'"></td>
-                                                <template x-if="selectedRevId !== 'current'">
-                                                    <td class="py-2.5 px-3 text-right font-mono font-bold">
-                                                        <span :class="item.qty_diff < 0 ? 'text-rose-600 bg-rose-50 px-1.5 py-0.5 rounded' : (item.qty_diff > 0 ? 'text-emerald-600 bg-emerald-50 px-1.5 py-0.5 rounded' : 'text-slate-400')" x-text="(item.qty_diff > 0 ? '+' : '') + Number(item.qty_diff || 0).toLocaleString('en-IN') + ' KG'"></span>
-                                                    </td>
-                                                </template>
-                                                <template x-if="selectedRevId !== 'current'">
-                                                    <td class="py-2.5 px-3 text-right font-mono text-slate-600" x-text="'₹' + Number(item.snap_rate || 0).toLocaleString('en-IN')"></td>
-                                                </template>
-                                                <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-900" x-text="'₹' + Number(item.curr_rate || 0).toLocaleString('en-IN')"></td>
-                                                <td class="py-2.5 px-3 text-right font-mono font-bold text-slate-900" x-text="'₹' + Number(item.curr_total || 0).toLocaleString('en-IN')"></td>
-                                            </tr>
-                                        </template>
-                                    </tbody>
-                                </table>
+                                            <div>
+                                                <span class="text-[9px] uppercase font-bold text-slate-400 block" x-text="selectedRevKey !== 'current' ? 'Current Rate' : 'Rate / KG'"></span>
+                                                <span class="font-mono font-bold text-slate-900" x-text="'₹' + Number(item.curr_rate || 0).toLocaleString('en-IN')"></span>
+                                            </div>
+                                            <div>
+                                                <span class="text-[9px] uppercase font-bold text-slate-400 block">Line Total</span>
+                                                <span class="font-mono font-black text-slate-900" x-text="'₹' + Number(item.curr_total || 0).toLocaleString('en-IN')"></span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
                             </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Footer -->
                 <div class="p-3 bg-slate-50 border-t border-slate-200 flex justify-between items-center text-xs">
                     <span class="text-slate-400">Immutable audit log · Compliant with GST & commercial accounting standards</span>
                     <button type="button" @click="isRevisionModalOpen = false" class="px-4 py-2 font-bold text-slate-700 hover:bg-slate-200 bg-slate-100 rounded-xl cursor-pointer">
@@ -1143,11 +1166,10 @@
         </div>
     </template>
 
-    <!-- 8. RECORD ADVANCE PAYMENT MODAL -->
+    <!-- 9. RECORD ADVANCE PAYMENT MODAL -->
     <template x-teleport="body">
         <div x-show="isRecordAdvanceOpen" x-cloak class="fixed inset-0 z-[100] bg-black/60 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
             <div @click.outside="isRecordAdvanceOpen = false" class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-neutral-200/80 w-full max-w-lg overflow-hidden flex flex-col text-xs max-h-[92vh]">
-                <!-- Modal Header -->
                 <div class="p-4 sm:p-5 bg-[#091315] text-white flex items-center justify-between shrink-0">
                     <div class="flex items-center gap-2.5">
                         <div class="w-9 h-9 rounded-2xl bg-[#D7FF53]/20 border border-[#D7FF53]/30 text-[#D7FF53] flex items-center justify-center text-lg font-bold font-display">
@@ -1158,14 +1180,12 @@
                             <p class="text-[11px] text-[#D7FF53] font-mono" x-text="'PO #' + (advanceOrder.order_number || '') + ' · ' + (advanceOrder.customer?.company_name || '')"></p>
                         </div>
                     </div>
-                    <button @click="isRecordAdvanceOpen = false" class="text-neutral-400 hover:text-white cursor-pointer p-1">✕</button>
+                    <button type="button" @click="isRecordAdvanceOpen = false" class="text-neutral-400 hover:text-white cursor-pointer p-1">✕</button>
                 </div>
 
-                <!-- Form -->
-                <form :action="'/orders/' + advanceOrder.id + '/advance'" method="POST" class="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto flex-1">
+                <form :action="'/orders/' + advanceOrder.public_id + '/advance'" method="POST" class="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto flex-1" x-data="vertixFormSubmit()" @submit="onSubmit($event)">
                     @csrf
 
-                    <!-- PO Financial Context Card -->
                     <div class="p-3.5 bg-[#F5F6F8] rounded-2xl border border-neutral-200/60 grid grid-cols-1 sm:grid-cols-3 gap-2 text-center">
                         <div class="bg-white p-2.5 rounded-xl border border-neutral-200/80">
                             <span class="text-[10px] uppercase font-bold text-neutral-400 block font-mono">Contract Total</span>
@@ -1181,7 +1201,6 @@
                         </div>
                     </div>
 
-                    <!-- Amount & Receipt Date -->
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <label class="block font-bold text-neutral-700 mb-1">Advance Amount (₹) *</label>
@@ -1193,7 +1212,6 @@
                         </div>
                     </div>
 
-                    <!-- Payment Mode & Reference Number -->
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <label class="block font-bold text-neutral-700 mb-1">Payment Mode *</label>
@@ -1211,10 +1229,9 @@
                         </div>
                     </div>
 
-                    <!-- Notes / Remarks -->
                     <div>
                         <label class="block font-bold text-neutral-700 mb-1">Remarks</label>
-                        <input type="text" name="remarks" x-model="advanceRemarks" placeholder="e.g. 50% advance for garlic processing" class="w-full px-3.5 py-2 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-[#091315] focus:outline-hidden">
+                        <input type="text" name="remarks" x-model="advanceRemarks" placeholder="e.g. 50% advance for processing" class="w-full px-3.5 py-2 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-[#091315] focus:outline-hidden">
                     </div>
 
                     <div class="p-3 bg-emerald-50 rounded-2xl border border-emerald-200 text-emerald-900 space-y-0.5">
@@ -1224,11 +1241,11 @@
                         </p>
                     </div>
 
-                    <!-- Action Buttons -->
                     <div class="pt-3 border-t border-neutral-100 flex justify-end gap-2 shrink-0">
                         <button type="button" @click="isRecordAdvanceOpen = false" class="px-4 py-2 font-bold text-neutral-600 hover:bg-neutral-100 rounded-full cursor-pointer text-xs">Cancel</button>
-                        <button type="submit" class="px-5 py-2 font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] rounded-full shadow-2xs cursor-pointer transition-all border border-[#c8f043] text-xs active:scale-95">
-                            Confirm & Record Advance
+                        <button type="submit" :disabled="isSubmitting" class="px-5 py-2 font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] rounded-full shadow-2xs cursor-pointer transition-all border border-[#c8f043] text-xs active:scale-95 disabled:opacity-60 inline-flex items-center gap-1.5">
+                            <span x-show="isSubmitting" class="vertix-submit-spinner"></span>
+                            <span x-text="isSubmitting ? 'Recording...' : 'Confirm & Record Advance'"></span>
                         </button>
                     </div>
                 </form>
@@ -1241,9 +1258,6 @@
 <script>
     function ordersPageApp() {
         return {
-            activeTab: 'ALL',
-            searchQuery: '',
-            customerFilter: '',
             isNewOrderOpen: {{ session('requires_duplicate_confirmation') || $errors->any() ? 'true' : 'false' }},
             isEditOrderOpen: false,
             isRecordAdvanceOpen: false,
@@ -1257,13 +1271,15 @@
             isRevisionModalOpen: false,
             revisionLoading: false,
             revisionData: null,
-            selectedRevId: 'current',
+            selectedRevKey: 'current',
             editRevisionReason: '',
             editOrder: {},
             editOrderDate: '',
-            firstProductId: '{{ $products->first()?->id ?? "" }}',
+            firstProductPublicId: '{{ $products->first()?->public_id ?? "" }}',
             firstProductRate: {{ $products->first()?->standard_rate ?? 120 }},
-            newItems: [],
+            newItems: [
+                { product_public_id: '{{ $products->first()?->public_id ?? "" }}', order_qty: 5000, rate: {{ $products->first()?->standard_rate ?? 120 }} }
+            ],
             editItems: [],
             whatsAppData: {
                 recipientName: '',
@@ -1288,38 +1304,16 @@
                 this.isRecordAdvanceOpen = true;
             },
 
-            matchesFilter(statusCategory, customerId, keywords) {
-                // Tab status check
-                if (this.activeTab !== 'ALL' && this.activeTab !== statusCategory) {
-                    return false;
-                }
-
-                // Customer dropdown check
-                if (this.customerFilter && this.customerFilter !== '' && String(this.customerFilter) !== String(customerId)) {
-                    return false;
-                }
-
-                // Search query check
-                if (this.searchQuery.trim() !== '') {
-                    const q = this.searchQuery.toLowerCase().trim();
-                    if (!keywords.includes(q)) {
-                        return false;
-                    }
-                }
-
-                return true;
-            },
-
             openNewOrderModal() {
                 this.newItems = [
-                    { product_id: this.firstProductId, order_qty: 5000, rate: this.firstProductRate }
+                    { product_public_id: this.firstProductPublicId, order_qty: 5000, rate: this.firstProductRate }
                 ];
                 this.isNewOrderOpen = true;
             },
 
             addItemRow() {
                 this.newItems.push({
-                    product_id: this.firstProductId,
+                    product_public_id: this.firstProductPublicId,
                     order_qty: 2000,
                     rate: this.firstProductRate
                 });
@@ -1335,9 +1329,9 @@
                 this.editOrder = order;
                 this.editRevisionReason = '';
                 this.editOrderDate = formatInputDate(order.order_date_formatted || order.order_date) || '{{ date("Y-m-d") }}';
-                this.editItems = order.items.map(it => ({
+                this.editItems = (order.items || []).map(it => ({
                     id: it.id,
-                    product_id: it.product_id,
+                    product_public_id: it.product_public_id,
                     order_qty: parseFloat(it.order_qty),
                     rate: parseFloat(it.rate),
                     shipped_qty: parseFloat(it.shipped_qty || 0)
@@ -1347,7 +1341,7 @@
 
             addEditItemRow() {
                 this.editItems.push({
-                    product_id: this.firstProductId,
+                    product_public_id: this.firstProductPublicId,
                     order_qty: 1000,
                     rate: this.firstProductRate,
                     shipped_qty: 0
@@ -1382,24 +1376,24 @@
             openWhatsAppDrawer(order) {
                 const cust = order.customer || {};
                 const contactPerson = cust.contact_person || cust.company_name || 'Valued Client';
-                const phone = cust.phone || cust.mobile || '+919826011223';
+                const phone = cust.phone || '';
                 const orderNum = order.order_number;
 
-                const totalKg = order.items.reduce((sum, it) => sum + parseFloat(it.order_qty), 0);
-                const shippedKg = order.items.reduce((sum, it) => sum + parseFloat(it.shipped_qty), 0);
-                const balanceKg = order.items.reduce((sum, it) => sum + parseFloat(it.balance_qty), 0);
+                const totalKg = (order.items || []).reduce((sum, it) => sum + parseFloat(it.order_qty), 0);
+                const shippedKg = (order.items || []).reduce((sum, it) => sum + parseFloat(it.shipped_qty), 0);
+                const balanceKg = (order.items || []).reduce((sum, it) => sum + parseFloat(it.balance_qty), 0);
                 const pct = totalKg > 0 ? Math.round((shippedKg / totalKg) * 100) : 0;
 
                 let linesSummary = '';
-                order.items.forEach(it => {
-                    const pName = it.product ? it.product.product_name : 'Product';
+                (order.items || []).forEach(it => {
+                    const pName = it.product_name || 'Product';
                     linesSummary += `• ${pName}: ${Number(it.shipped_qty).toLocaleString('en-IN')}/${Number(it.order_qty).toLocaleString('en-IN')} KG (${it.balance_qty <= 0 ? 'Fulfilled ✓' : Number(it.balance_qty).toLocaleString('en-IN') + ' KG Balance'})\n`;
                 });
 
                 const msg = `Hi ${contactPerson},\n\nSharing the dispatch fulfillment update for Purchase Order *${orderNum}*:\n\n📦 *Order Volume:* ${(totalKg/1000).toFixed(2)} MT (${Number(totalKg).toLocaleString('en-IN')} KG)\n🚚 *Dispatched to Date:* ${(shippedKg/1000).toFixed(2)} MT (${pct}% Fulfilled)\n⏳ *Pending Balance:* ${(balanceKg/1000).toFixed(2)} MT (${Number(balanceKg).toLocaleString('en-IN')} KG)\n\n*Product Breakdown:*\n${linesSummary}\nPlease let me know your preferred delivery schedule for the remaining lots.`;
 
                 this.whatsAppData = {
-                    recipientName: cust.company_name,
+                    recipientName: cust.company_name || 'Customer',
                     recipientPhone: phone,
                     orderNumber: orderNum,
                     message: msg
@@ -1408,20 +1402,20 @@
             },
 
             launchWhatsApp() {
-                const phone = this.whatsAppData.recipientPhone.replace(/[^0-9]/g, '');
+                const phone = (this.whatsAppData.recipientPhone || '').replace(/[^0-9]/g, '');
                 const target = phone.length === 10 ? '91' + phone : phone;
                 const encoded = encodeURIComponent(this.whatsAppData.message);
                 window.open(`https://wa.me/${target}?text=${encoded}`, '_blank');
                 this.isWhatsAppOpen = false;
             },
 
-            openRevisionHistoryModal(orderId) {
+            openRevisionHistoryModal(orderPublicId) {
                 this.isRevisionModalOpen = true;
                 this.revisionLoading = true;
-                this.selectedRevId = 'current';
+                this.selectedRevKey = 'current';
                 this.revisionData = null;
 
-                fetch(`/orders/${orderId}/revisions`)
+                fetch(`/orders/${orderPublicId}/revisions`)
                     .then(res => {
                         if (!res.ok) throw new Error('Failed to fetch revisions');
                         return res.json();
@@ -1429,13 +1423,13 @@
                     .then(data => {
                         this.revisionData = data;
                         if (data.history && data.history.length > 0) {
-                            this.selectedRevId = data.history[0].id;
+                            this.selectedRevKey = data.history[0].rev_key;
                         }
                         this.revisionLoading = false;
                     })
                     .catch(err => {
                         console.error(err);
-                        alert('Could not load revision history.');
+                        window.showToast?.('Could not load revision history.', 'error');
                         this.revisionLoading = false;
                         this.isRevisionModalOpen = false;
                     });
@@ -1443,11 +1437,11 @@
 
             getSelectedSnapshot() {
                 if (!this.revisionData || !this.revisionData.history) return null;
-                return this.revisionData.history.find(h => h.id === this.selectedRevId) || null;
+                return this.revisionData.history.find(h => h.rev_key === this.selectedRevKey) || null;
             },
 
             getSelectedVersionTitle() {
-                if (this.selectedRevId === 'current') {
+                if (this.selectedRevKey === 'current') {
                     return 'Rev ' + (this.revisionData?.current_revision || 0) + ' (Active Order)';
                 }
                 const snap = this.getSelectedSnapshot();
@@ -1455,7 +1449,7 @@
             },
 
             getSelectedVersionDate() {
-                if (this.selectedRevId === 'current') {
+                if (this.selectedRevKey === 'current') {
                     return this.revisionData?.current?.last_revised_at || 'Current Active';
                 }
                 const snap = this.getSelectedSnapshot();
@@ -1463,7 +1457,7 @@
             },
 
             getSelectedReason() {
-                if (this.selectedRevId === 'current') {
+                if (this.selectedRevKey === 'current') {
                     return this.revisionData?.current?.last_revision_reason || 'Initial order creation / active state';
                 }
                 const snap = this.getSelectedSnapshot();
@@ -1471,7 +1465,7 @@
             },
 
             getSelectedTotalQty() {
-                if (this.selectedRevId === 'current') {
+                if (this.selectedRevKey === 'current') {
                     return this.revisionData?.current?.total_qty || 0;
                 }
                 const snap = this.getSelectedSnapshot();
@@ -1479,7 +1473,7 @@
             },
 
             getSelectedTotalAmount() {
-                if (this.selectedRevId === 'current') {
+                if (this.selectedRevKey === 'current') {
                     return this.revisionData?.current?.total_amount || 0;
                 }
                 const snap = this.getSelectedSnapshot();
@@ -1487,7 +1481,7 @@
             },
 
             getSelectedStatus() {
-                if (this.selectedRevId === 'current') {
+                if (this.selectedRevKey === 'current') {
                     return this.revisionData?.current?.status || 'CONFIRMED';
                 }
                 const snap = this.getSelectedSnapshot();
@@ -1497,9 +1491,9 @@
             getComparisonItems() {
                 if (!this.revisionData) return [];
 
-                if (this.selectedRevId === 'current') {
+                if (this.selectedRevKey === 'current') {
                     return (this.revisionData.current?.items || []).map(it => ({
-                        product_id: it.product_id,
+                        product_key: it.product_key,
                         product_name: it.product_name,
                         product_code: it.product_code,
                         curr_qty: parseFloat(it.order_qty) || 0,
@@ -1518,9 +1512,9 @@
 
                 const map = {};
                 snapItems.forEach(it => {
-                    const pId = it.product_id;
-                    map[pId] = {
-                        product_id: pId,
+                    const pKey = it.product_key;
+                    map[pKey] = {
+                        product_key: pKey,
                         product_name: it.product_name || 'Product',
                         product_code: it.product_code || '',
                         snap_qty: parseFloat(it.order_qty) || 0,
@@ -1531,10 +1525,10 @@
                 });
 
                 currItems.forEach(it => {
-                    const pId = it.product_id;
-                    if (!map[pId]) {
-                        map[pId] = {
-                            product_id: pId,
+                    const pKey = it.product_key;
+                    if (!map[pKey]) {
+                        map[pKey] = {
+                            product_key: pKey,
                             product_name: it.product_name || 'Product',
                             product_code: it.product_code || '',
                             snap_qty: 0,
@@ -1543,10 +1537,10 @@
                             curr_rate: 0,
                         };
                     }
-                    map[pId].curr_qty = parseFloat(it.order_qty) || 0;
-                    map[pId].curr_rate = parseFloat(it.rate) || 0;
-                    if (!map[pId].product_name || map[pId].product_name === 'Product') {
-                        map[pId].product_name = it.product_name;
+                    map[pKey].curr_qty = parseFloat(it.order_qty) || 0;
+                    map[pKey].curr_rate = parseFloat(it.rate) || 0;
+                    if (!map[pKey].product_name || map[pKey].product_name === 'Product') {
+                        map[pKey].product_name = it.product_name;
                     }
                 });
 

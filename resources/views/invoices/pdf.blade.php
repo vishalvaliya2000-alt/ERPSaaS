@@ -1,5 +1,15 @@
 @php
     $tenant = $tenant ?? ($invoice->tenant ?? \App\Services\TenantManager::getTenant());
+    $otherCharges = (float) $invoice->material_subtotal > 0
+        ? max(0.0, round((float) $invoice->subtotal - (float) $invoice->material_subtotal - (float) $invoice->freight_amount, 2))
+        : 0.0;
+    $effectiveShipment = $invoice->commercialShipment ?? $invoice->effective_shipment;
+    $gstRate = (float) $invoice->subtotal > 0 ? round(((float) $invoice->gst_amount / (float) $invoice->subtotal) * 100, 2) : 0.0;
+    $custState = strtolower($invoice->customer?->state ?? '');
+    $tenantState = strtolower($tenant?->state ?? 'gujarat');
+    $isInterstate = !empty($custState) && !empty($tenantState) && !str_contains($custState, $tenantState);
+    $creditedTotal = (float) $invoice->total_credited_amount;
+    $debitedTotal = (float) $invoice->total_debited_amount;
 @endphp
 <!DOCTYPE html>
 <html lang="en">
@@ -22,8 +32,7 @@
         .text-center { text-align: center; }
         .font-bold { font-weight: bold; }
         .uppercase { text-transform: uppercase; }
-        
-        /* Table Styles */
+
         table {
             width: 100%;
             border-collapse: collapse;
@@ -92,7 +101,7 @@
                     {{ $tenant->tagline ?? 'Tax Invoice & Commercial Accounts' }}
                 </p>
                 <p style="margin: 4px 0 0 0; font-size: 10px; color: #333;">
-                    {{ $tenant->full_address ?? ($tenant->address ?? 'Registered Office') }}<br>
+                    {{ $tenant->full_address ?? ($tenant->address_line ?? 'Registered Office') }}<br>
                     <b>GSTIN:</b> {{ $tenant->tax_id_number ?? 'N/A' }} | <b>State:</b> {{ $tenant->state ?? 'Gujarat' }}<br>
                     <b>Email:</b> {{ $tenant->email ?? '' }} | <b>Phone:</b> {{ $tenant->phone ?? '' }}
                 </p>
@@ -120,7 +129,7 @@
                     {{ $invoice->customer?->company_name ?? 'Valued Customer' }}
                 </p>
                 <p style="margin: 2px 0 0 0; font-size: 10px; color: #333;">
-                    {{ $invoice->customer?->address_line ?? 'Client Factory Godown' }}<br>
+                    {{ $invoice->customer?->address_line ?? 'Client Address' }}<br>
                     {{ $invoice->customer?->city ?? 'City' }}, {{ $invoice->customer?->state ?? 'State' }} - {{ $invoice->customer?->pincode ?? '' }}<br>
                     <b>GSTIN:</b> {{ $invoice->customer?->gst_number ?? 'URP / Not Provided' }}<br>
                     <b>Contact:</b> {{ $invoice->customer?->primary_contact_person ?? 'Purchasing Manager' }} ({{ $invoice->customer?->primary_phone ?? '' }})
@@ -138,19 +147,19 @@
                     <tr>
                         <td style="border: none; padding: 1px 0; color: #666;"><b>Transport / LR No:</b></td>
                         <td style="border: none; padding: 1px 0; font-weight: bold; color: #091315;">
-                            {{ $invoice->effective_shipment?->lr_number ?? ($invoice->commercialShipment?->lr_number ?? '—') }}
+                            {{ $effectiveShipment?->lr_number ?? '—' }}
                         </td>
                     </tr>
                     <tr>
                         <td style="border: none; padding: 1px 0; color: #666;"><b>Transporter:</b></td>
                         <td style="border: none; padding: 1px 0;">
-                            {{ $invoice->effective_shipment?->transporter ?? ($invoice->commercialShipment?->transporter ?? 'Road Transport') }}
+                            {{ $effectiveShipment?->transporter ?? 'Road Transport' }}
                         </td>
                     </tr>
                     <tr>
                         <td style="border: none; padding: 1px 0; color: #666;"><b>Vehicle No:</b></td>
                         <td style="border: none; padding: 1px 0;">
-                            {{ $invoice->effective_shipment?->vehicle_number ?? ($invoice->commercialShipment?->vehicle_number ?? '—') }}
+                            {{ $effectiveShipment?->vehicle_number ?? '—' }}
                         </td>
                     </tr>
                     <tr>
@@ -164,55 +173,54 @@
         </tr>
     </table>
 
-    <!-- Line Items Table -->
+    <!-- Line Items Table (Print-Safe DOMPDF Table) -->
     <table class="items-table">
         <thead>
             <tr>
                 <th style="width: 5%;">#</th>
                 <th style="width: 45%;">Description of Goods</th>
                 <th style="width: 12%;" class="text-center">HSN/SAC</th>
-                <th style="width: 13%;" class="text-right">Quantity (KG)</th>
-                <th style="width: 12%;" class="text-right">Rate (₹/KG)</th>
+                <th style="width: 13%;" class="text-right">Quantity</th>
+                <th style="width: 12%;" class="text-right">Rate (₹)</th>
                 <th style="width: 13%;" class="text-right">Taxable Amount (₹)</th>
             </tr>
         </thead>
         <tbody>
             @php $idx = 1; $totalWeight = 0; @endphp
             @forelse($invoice->items as $item)
-                @php 
-                    $qty = (float)$item->quantity; 
+                @php
+                    $qty = (float) $item->quantity;
                     $totalWeight += $qty;
                 @endphp
                 <tr>
                     <td class="text-center">{{ $idx++ }}</td>
                     <td>
-                        <b>{{ $item->product?->product_name ?? 'Dehydrated Material' }}</b>
+                        <b>{{ $item->product?->product_name ?? 'Product Material' }}</b>
                         @if($item->salesOrder)
                             <div style="font-size: 9px; color: #666;">Against Order: {{ $item->salesOrder->order_number }}</div>
                         @endif
                     </td>
-                    <td class="text-center font-bold">{{ $item->product?->hsn_code ?? '07122000' }}</td>
-                    <td class="text-right font-bold">{{ number_format($qty, 2) }}</td>
-                    <td class="text-right">₹{{ number_format((float)$item->rate, 2) }}</td>
-                    <td class="text-right font-bold">₹{{ number_format((float)$item->amount, 2) }}</td>
+                    <td class="text-center font-bold">{{ $item->product?->hsn_code ?? '—' }}</td>
+                    <td class="text-right font-bold">{{ number_format($qty, 2) }} {{ $item->product?->uom ?? 'KG' }}</td>
+                    <td class="text-right">₹{{ number_format((float) $item->rate, 2) }}</td>
+                    <td class="text-right font-bold">₹{{ number_format((float) $item->amount, 2) }}</td>
                 </tr>
             @empty
                 <tr>
                     <td class="text-center">1</td>
                     <td>
-                        <b>Dehydrated Food Ingredients & Agricultural Commodities</b>
+                        <b>Commercial Goods Supply</b>
                         @if($invoice->salesOrder)
                             <div style="font-size: 9px; color: #666;">Against Contract: {{ $invoice->salesOrder->order_number }}</div>
                         @endif
                     </td>
-                    <td class="text-center font-bold">07122000</td>
+                    <td class="text-center font-bold">—</td>
                     <td class="text-right font-bold">—</td>
                     <td class="text-right">—</td>
-                    <td class="text-right font-bold">₹{{ number_format((float)$invoice->material_subtotal, 2) }}</td>
+                    <td class="text-right font-bold">₹{{ number_format((float) ($invoice->material_subtotal > 0 ? $invoice->material_subtotal : $invoice->subtotal), 2) }}</td>
                 </tr>
             @endforelse
 
-            <!-- Fill blank space rows if needed -->
             @for($i = count($invoice->items); $i < 3; $i++)
                 <tr>
                     <td style="color: transparent;">-</td>
@@ -229,41 +237,41 @@
                 <td colspan="3" class="font-bold text-right">Material Subtotal:</td>
                 <td class="text-right font-bold">{{ $totalWeight > 0 ? number_format($totalWeight, 2) . ' KG' : '' }}</td>
                 <td></td>
-                <td class="text-right font-bold">₹{{ number_format((float)$invoice->material_subtotal, 2) }}</td>
+                <td class="text-right font-bold">₹{{ number_format((float) ($invoice->material_subtotal > 0 ? $invoice->material_subtotal : $invoice->subtotal), 2) }}</td>
             </tr>
 
-            @if((float)$invoice->freight_amount > 0)
+            @if((float) $invoice->freight_amount > 0)
                 <tr class="total-row">
                     <td colspan="5" class="text-right font-bold">Freight / Transportation Charges:</td>
-                    <td class="text-right font-bold">₹{{ number_format((float)$invoice->freight_amount, 2) }}</td>
+                    <td class="text-right font-bold">₹{{ number_format((float) $invoice->freight_amount, 2) }}</td>
+                </tr>
+            @endif
+
+            @if($otherCharges > 0)
+                <tr class="total-row">
+                    <td colspan="5" class="text-right font-bold">Other Charges / Insurance:</td>
+                    <td class="text-right font-bold">₹{{ number_format($otherCharges, 2) }}</td>
                 </tr>
             @endif
 
             <tr class="total-row">
                 <td colspan="5" class="text-right font-bold">Taxable Amount:</td>
-                <td class="text-right font-bold">₹{{ number_format((float)$invoice->subtotal, 2) }}</td>
+                <td class="text-right font-bold">₹{{ number_format((float) $invoice->subtotal, 2) }}</td>
             </tr>
-
-            <!-- GST Calculation (Interstate IGST vs Intrastate CGST+SGST) -->
-            @php
-                $custState = strtolower($invoice->customer?->state ?? '');
-                $isInterstate = !empty($custState) && !str_contains($custState, 'gujarat');
-                $gstRate = (float)$invoice->subtotal > 0 ? round(((float)$invoice->gst_amount / (float)$invoice->subtotal) * 100, 1) : 5.0;
-            @endphp
 
             @if($isInterstate)
                 <tr class="total-row">
-                    <td colspan="5" class="text-right">Integrated GST (IGST @ {{ $gstRate }}%):</td>
-                    <td class="text-right font-bold">₹{{ number_format((float)$invoice->gst_amount, 2) }}</td>
+                    <td colspan="5" class="text-right">Integrated GST (IGST @ {{ rtrim(rtrim(number_format($gstRate, 2), '0'), '.') }}%):</td>
+                    <td class="text-right font-bold">₹{{ number_format((float) $invoice->gst_amount, 2) }}</td>
                 </tr>
             @else
                 <tr class="total-row">
-                    <td colspan="5" class="text-right">Central GST (CGST @ {{ $gstRate / 2 }}%):</td>
-                    <td class="text-right font-bold">₹{{ number_format((float)$invoice->gst_amount / 2, 2) }}</td>
+                    <td colspan="5" class="text-right">Central GST (CGST @ {{ rtrim(rtrim(number_format($gstRate / 2, 2), '0'), '.') }}%):</td>
+                    <td class="text-right font-bold">₹{{ number_format((float) $invoice->gst_amount / 2, 2) }}</td>
                 </tr>
                 <tr class="total-row">
-                    <td colspan="5" class="text-right">State GST (SGST @ {{ $gstRate / 2 }}%):</td>
-                    <td class="text-right font-bold">₹{{ number_format((float)$invoice->gst_amount / 2, 2) }}</td>
+                    <td colspan="5" class="text-right">State GST (SGST @ {{ rtrim(rtrim(number_format($gstRate / 2, 2), '0'), '.') }}%):</td>
+                    <td class="text-right font-bold">₹{{ number_format((float) $invoice->gst_amount / 2, 2) }}</td>
                 </tr>
             @endif
 
@@ -272,38 +280,38 @@
                     GRAND TOTAL (INR):
                 </td>
                 <td class="text-right font-bold" style="color: #D7FF53; font-size: 13px;">
-                    ₹{{ number_format((float)$invoice->total_amount, 2) }}
+                    ₹{{ number_format((float) $invoice->total_amount, 2) }}
                 </td>
             </tr>
 
-            @if((float)$invoice->amount_received > 0 || (float)$invoice->credit_notes_total > 0 || (float)$invoice->debit_notes_total > 0)
-                @if((float)$invoice->debit_notes_total > 0)
+            @if((float) $invoice->amount_received > 0 || $creditedTotal > 0 || $debitedTotal > 0)
+                @if($debitedTotal > 0)
                     <tr class="total-row" style="background-color: #fefce8;">
                         <td colspan="5" class="text-right font-bold" style="color: #854d0e; font-size: 10px;">
                             Add Debit Notes (Supplementary / Charges):
                         </td>
                         <td class="text-right font-bold" style="color: #854d0e; font-size: 11px;">
-                            +₹{{ number_format((float)$invoice->debit_notes_total, 2) }}
+                            +₹{{ number_format($debitedTotal, 2) }}
                         </td>
                     </tr>
                 @endif
-                @if((float)$invoice->credit_notes_total > 0)
+                @if($creditedTotal > 0)
                     <tr class="total-row" style="background-color: #fef2f2;">
                         <td colspan="5" class="text-right font-bold" style="color: #991b1b; font-size: 10px;">
                             Less Credit Notes (Discounts / Revisions):
                         </td>
                         <td class="text-right font-bold" style="color: #991b1b; font-size: 11px;">
-                            -₹{{ number_format((float)$invoice->credit_notes_total, 2) }}
+                            -₹{{ number_format($creditedTotal, 2) }}
                         </td>
                     </tr>
                 @endif
-                @if((float)$invoice->amount_received > 0)
+                @if((float) $invoice->amount_received > 0)
                     <tr class="total-row" style="background-color: #f0fdf4;">
                         <td colspan="5" class="text-right font-bold" style="color: #166534; font-size: 10px;">
                             Less Advance Received / Paid:
                         </td>
                         <td class="text-right font-bold" style="color: #166534; font-size: 11px;">
-                            -₹{{ number_format((float)$invoice->amount_received, 2) }}
+                            -₹{{ number_format((float) $invoice->amount_received, 2) }}
                         </td>
                     </tr>
                 @endif
@@ -312,7 +320,7 @@
                         NET BALANCE PAYABLE (INR):
                     </td>
                     <td class="text-right font-bold" style="color: #D7FF53; font-size: 13px;">
-                        ₹{{ number_format((float)$invoice->adjusted_balance_due, 2) }}
+                        ₹{{ number_format((float) $invoice->adjusted_balance_due, 2) }}
                     </td>
                 </tr>
             @endif
@@ -325,11 +333,11 @@
             <td style="width: 60%;">
                 <span style="font-size: 9px; text-transform: uppercase; font-weight: bold; color: #666;">Bank & Settlement Details for RTGS / NEFT</span>
                 <p style="margin: 3px 0 0 0; font-size: 10px; color: #1a1a1a;">
-                    <b>Bank Name:</b> {{ $tenant->bank_name ?: 'HDFC Bank Limited' }}<br>
+                    <b>Bank Name:</b> {{ $tenant->bank_name ?: 'Configured Bank' }}<br>
                     <b>Branch:</b> {{ $tenant->bank_branch ?: 'Main Branch' }}<br>
                     <b>Account Name:</b> {{ $tenant->name ?? config('app.name', 'ERPSaaS') }}<br>
-                    <b>Account Number:</b> {{ $tenant->bank_account_number ?: '50200012345678' }}<br>
-                    <b>IFSC Code:</b> {{ $tenant->bank_ifsc_code ?: 'HDFC0000123' }}
+                    <b>Account Number:</b> {{ $tenant->bank_account_number ?: '—' }}<br>
+                    <b>IFSC Code:</b> {{ $tenant->bank_ifsc_code ?: '—' }}
                 </p>
                 @if($invoice->notes)
                     <p style="margin: 4px 0 0 0; font-size: 9px; color: #555; border-top: 1px dashed #ccc; padding-top: 3px;">
@@ -351,7 +359,7 @@
 
     <!-- Footer Disclaimers -->
     <div class="footer-note">
-        <b>Terms & Conditions:</b> 1. Goods once sold will not be taken back or exchanged. 2. Interest @ 18% p.a. will be charged if payment is not made within credit term days. 3. Subject to Mahuva (Gujarat) jurisdiction only. 4. This is an official ERP generated invoice document.
+        <b>Terms & Conditions:</b> 1. Goods once sold will not be taken back or exchanged. 2. Interest @ 18% p.a. will be charged if payment is not made within credit term days. 3. This is an official ERP generated invoice document.
     </div>
 
 </body>

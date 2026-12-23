@@ -5,140 +5,202 @@
 @section('content')
 <div class="space-y-6" x-data="productsManager()">
     <!-- Header -->
-    <div
-        class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-neutral-200/80 shadow-xs">
+    <div class="bg-white p-4 sm:p-6 lg:p-7 rounded-2xl sm:rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-            <h2 class="text-xl font-black text-neutral-900 flex items-center gap-2">
-                <span>📦</span> Products Catalog
+            <div class="flex items-center gap-2 mb-1">
+                <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#F5F6F8] text-neutral-600 border border-neutral-200/80 font-mono uppercase tracking-wider">Catalog</span>
+                <span class="text-xs text-neutral-300">·</span>
+                <span class="text-xs text-neutral-500 font-medium">{{ $products->total() }} SKUs</span>
+            </div>
+            <h2 class="text-2xl font-black text-neutral-900 tracking-tight font-display flex items-center gap-2">
+                <span>Products Catalog</span>
             </h2>
-            <p class="text-xs text-neutral-500 mt-1">
+            <p class="text-xs text-neutral-500 mt-1 max-w-2xl">
                 Standard Dehydration Export SKUs, packaging specs, live GST HSN master, and technical documentation dossier (Photos, COA, Spec Sheets, MSDS).
             </p>
         </div>
 
-        <!-- Action & Filter Controls -->
-        <div class="flex items-center gap-2 flex-wrap">
-            <form method="GET" action="{{ route('products.index') }}" class="flex items-center gap-2 w-full sm:w-auto">
-                <input type="text" name="q" placeholder="Search SKU, name, or HSN..." value="{{ $search }}"
-                    class="px-3.5 py-2 text-xs border border-neutral-300 rounded-xl focus:ring-2 focus:ring-[#091315] w-full sm:w-56 font-medium">
-            </form>
-
-            <button @click="openAddModal()"
-                class="px-4 py-2.5 bg-[#091315] hover:bg-black text-[#D7FF53] font-extrabold text-xs rounded-full shadow-2xs transition-all flex items-center gap-2 cursor-pointer border border-neutral-800 shrink-0">
-                <span>➕</span>
-                <span>Add Product</span>
-            </button>
-        </div>
+        <button @click="openAddModal()"
+            class="px-5 py-2.5 bg-[#091315] hover:bg-black text-[#D7FF53] font-extrabold text-xs rounded-full shadow-2xs transition-all flex items-center gap-2 cursor-pointer border border-neutral-800 shrink-0 active:scale-95">
+            <span>+</span>
+            <span>Add Product</span>
+        </button>
     </div>
 
-    <!-- Products Table -->
-    <div class="bg-white rounded-2xl sm:rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
-        <div class="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <span class="text-xs font-bold text-slate-700">Catalog SKUs ({{ $products->count() }})</span>
-            <span class="text-[11px] text-slate-500">Click document badges to preview, download, or share technical specs & certificates</span>
-        </div>
+    <!-- Search & Category Filter Bar -->
+    <div class="bg-white rounded-2xl sm:rounded-3xl border border-neutral-200/80 p-4 shadow-2xs">
+        <form method="GET" action="{{ route('products.index') }}" class="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 text-xs">
+            <div class="relative flex-1">
+                <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-neutral-400">🔍</span>
+                <input
+                    type="text"
+                    name="q"
+                    value="{{ $search }}"
+                    placeholder="Search by SKU code, product name, or HSN code..."
+                    class="w-full pl-9 pr-8 py-2.5 bg-[#F5F6F8] border border-neutral-200/80 rounded-xl font-medium text-neutral-800 placeholder-neutral-400 focus:bg-white focus:ring-2 focus:ring-[#091315] focus:outline-hidden transition-all text-xs"
+                >
+                @if(!empty($search))
+                    <a href="{{ route('products.index', array_filter(['category' => $category !== 'ALL' ? $category : null])) }}"
+                        class="absolute inset-y-0 right-0 pr-3 flex items-center text-neutral-400 hover:text-neutral-700">✕</a>
+                @endif
+            </div>
 
-        @if($products->isEmpty())
-        <div class="p-12 text-center space-y-3">
-            <div
-                class="w-14 h-14 rounded-3xl bg-amber-50 text-amber-600 flex items-center justify-center text-2xl mx-auto font-bold shadow-xs">
+            <div class="flex items-center gap-2 flex-wrap">
+                <select name="category" onchange="this.form.submit()"
+                    class="px-3.5 py-2.5 bg-[#F5F6F8] border border-neutral-200/80 rounded-xl font-bold text-neutral-700 text-xs focus:ring-2 focus:ring-[#091315] focus:outline-hidden cursor-pointer">
+                    <option value="ALL" {{ $category === 'ALL' ? 'selected' : '' }}>Category: All</option>
+                    @foreach($categories as $cat)
+                        <option value="{{ $cat->slug }}" {{ strtolower($category) === strtolower($cat->slug) ? 'selected' : '' }}>
+                            {{ $cat->name }}
+                        </option>
+                    @endforeach
+                </select>
+
+                <button type="submit"
+                    class="px-4 py-2.5 rounded-xl text-xs font-bold text-white bg-[#091315] hover:bg-black transition-all cursor-pointer">
+                    Apply
+                </button>
+
+                @if(!empty($search) || ($category !== 'ALL' && !empty($category)))
+                    <a href="{{ route('products.index') }}"
+                        class="px-3 py-2.5 rounded-xl text-xs font-semibold text-neutral-500 hover:text-neutral-800 hover:bg-neutral-100 transition-all">
+                        Reset
+                    </a>
+                @endif
+            </div>
+        </form>
+    </div>
+
+    <!-- Catalog Header Summary -->
+    <div class="flex items-center justify-between px-1">
+        <span class="text-xs font-bold text-neutral-700">
+            Catalog SKUs ({{ $products->total() }}) · Documents &amp; Media
+        </span>
+        <span class="text-[11px] text-neutral-500 hidden sm:inline">
+            Click document badges to preview, download, or share technical specs &amp; certificates
+        </span>
+    </div>
+
+    <!-- Products Cards Grid -->
+    @if($products->isEmpty())
+        <div class="p-12 text-center bg-white rounded-2xl sm:rounded-3xl border border-dashed border-neutral-200 shadow-2xs space-y-3">
+            <div class="w-14 h-14 rounded-3xl bg-[#F5F6F8] border border-neutral-200/80 text-neutral-500 flex items-center justify-center text-2xl mx-auto">
                 📦
             </div>
-            <h3 class="text-sm font-bold text-slate-800">No Products in Catalog</h3>
-            <p class="text-xs text-slate-500 max-w-sm mx-auto">Add your standard Dehydrated Onion, Garlic, and Vegetable
-                products with SKU codes, packaging specifications, and reference market rates.</p>
-            <button @click="openAddModal()"
-                class="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold rounded-xl shadow-xs cursor-pointer">
-                + Add First Product
-            </button>
+            <h3 class="text-base font-extrabold text-neutral-900 font-display">No Products Found</h3>
+            <p class="text-xs text-neutral-500 max-w-sm mx-auto">
+                @if(!empty($search) || ($category !== 'ALL' && !empty($category)))
+                    No products match your search or category filter. Try clearing filters or add a new SKU.
+                @else
+                    Add your standard Dehydrated Onion, Garlic, and Vegetable products with SKU codes, packaging specifications, and reference market rates.
+                @endif
+            </p>
+            <div class="pt-2 flex items-center justify-center gap-2">
+                @if(!empty($search) || ($category !== 'ALL' && !empty($category)))
+                    <a href="{{ route('products.index') }}"
+                        class="px-4 py-2 bg-neutral-100 hover:bg-neutral-200 text-neutral-700 text-xs font-bold rounded-full transition-colors">
+                        Reset Filters
+                    </a>
+                @endif
+                <button @click="openAddModal()"
+                    class="px-5 py-2.5 bg-[#091315] hover:bg-black text-[#D7FF53] text-xs font-extrabold rounded-full shadow-2xs cursor-pointer">
+                    + Add Product
+                </button>
+            </div>
         </div>
-        @else
-        <div class="overflow-x-auto touch-scroll">
-            <table class="w-full text-left text-xs border-collapse">
-                <thead>
-                    <tr class="bg-slate-100/80 text-slate-700 font-bold border-b border-slate-200">
-                        <th class="p-3.5">SKU Code</th>
-                        <th class="p-3.5">Product Description & Cut</th>
-                        <th class="p-3.5">Category</th>
-                        <th class="p-3.5">HSN Code</th>
-                        <th class="p-3.5 text-right">Market Reference Rate / KG</th>
-                        <th class="p-3.5 text-center">GST</th>
-                        <th class="p-3.5">Documents & Media</th>
-                        <th class="p-3.5 text-right">Actions</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-100">
-                    @foreach($products as $prod)
-                    @php
-                    $nameLower = strtolower($prod->product_name);
-                    if (str_contains($nameLower, 'garlic')) {
-                        $catLabel = 'Garlic';
-                        $catClass = 'bg-amber-100 text-amber-900 border-amber-200';
-                    } elseif (str_contains($nameLower, 'onion')) {
-                        $catLabel = 'Onion';
-                        $catClass = 'bg-rose-100 text-rose-900 border-rose-200';
-                    } elseif (str_contains($nameLower, 'cabbage') || str_contains($nameLower, 'carrot') ||
-                        str_contains($nameLower, 'beet') || str_contains($nameLower, 'spinach') || str_contains($nameLower,
-                        'tomato') || str_contains($nameLower, 'potato') || str_contains($nameLower, 'vegetable')) {
-                        $catLabel = 'Vegetables';
-                        $catClass = 'bg-emerald-100 text-emerald-900 border-emerald-200';
-                    } elseif (str_contains($nameLower, 'ginger') || str_contains($nameLower, 'turmeric') ||
-                        str_contains($nameLower, 'coriander') || str_contains($nameLower, 'cumin') ||
-                        str_contains($nameLower, 'methi') || str_contains($nameLower, 'chilli') || str_contains($nameLower,
-                        'spice')) {
-                        $catLabel = 'Spices';
-                        $catClass = 'bg-purple-100 text-purple-900 border-purple-200';
-                    } elseif (str_contains($nameLower, 'box') || str_contains($nameLower, 'bag') ||
-                        str_contains($nameLower, 'liner') || str_contains($nameLower, 'raffia')) {
-                        $catLabel = 'Packaging';
-                        $catClass = 'bg-slate-100 text-slate-800 border-slate-200';
-                    } else {
-                        $catLabel = 'Agro';
-                        $catClass = 'bg-blue-100 text-blue-900 border-blue-200';
-                    }
+    @else
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+            @foreach($products as $prod)
+                @php
+                    $catSlug = strtolower($prod->category?->slug ?? '');
+                    $catLabel = $prod->category?->name ?? 'Agro Product';
+                    $catClass = match (true) {
+                        str_contains($catSlug, 'garlic') => 'bg-amber-50 text-amber-800 border-amber-200/80',
+                        str_contains($catSlug, 'onion') => 'bg-rose-50 text-rose-800 border-rose-200/80',
+                        str_contains($catSlug, 'veg') => 'bg-emerald-50 text-emerald-800 border-emerald-200/80',
+                        str_contains($catSlug, 'spice') => 'bg-purple-50 text-purple-800 border-purple-200/80',
+                        str_contains($catSlug, 'pack') => 'bg-neutral-100 text-neutral-700 border-neutral-200',
+                        default => 'bg-blue-50 text-blue-800 border-blue-200/80',
+                    };
 
                     $badgeSummary = $prod->document_badge_summary;
                     $totalAssets = $prod->documents->count();
-                    @endphp
-                    <tr class="hover:bg-amber-50/40 transition-colors">
-                        <td class="p-3.5 font-mono font-black text-slate-900 text-sm tracking-wide">
-                            <a href="{{ route('products.show', $prod->id) }}" class="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-[#D7FF53] hover:text-[#091315] border border-slate-200 transition-colors inline-block" title="View Product Dossier">
-                                {{ $prod->product_code }}
-                            </a>
-                        </td>
-                        <td class="p-3.5">
-                            <a href="{{ route('products.show', $prod->id) }}" class="font-bold text-slate-900 text-sm block hover:underline">
-                                {{ $prod->product_name }}
-                            </a>
-                            <span class="text-[11px] text-slate-500">{{ $prod->packaging ?: '20 KGs Two Poly Liner Bags with Laminated Paper Bag' }}</span>
-                        </td>
-                        <td class="p-3.5">
-                            <span class="text-[10px] font-black px-2.5 py-0.5 rounded-full uppercase border {{ $catClass }}">
-                                {{ $catLabel }}
-                            </span>
-                        </td>
-                        <td class="p-3.5 font-mono font-bold text-slate-700">
-                            <span class="px-2 py-0.5 rounded bg-slate-50 border border-slate-200">{{ $prod->hsn_code ?: '07129090' }}</span>
-                        </td>
-                        <td class="p-3.5 text-right font-black text-slate-900 text-sm">
-                            ₹{{ number_format($prod->standard_rate ?: $prod->current_rate_per_kg, 2) }}
-                            <span class="text-[10px] text-slate-400 font-normal block">Base Rate</span>
-                        </td>
-                        <td class="p-3.5 text-center">
-                            <span class="px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-[11px]">
-                                {{ number_format($prod->tax_rate_percent > 0 ? $prod->tax_rate_percent : 0, 0) }}%
-                            </span>
-                        </td>
+                    $gstVal = (float) ($prod->tax_rate_percent ?? 0);
+                    $gstFormatted = $gstVal == 0.0 ? '0%' : number_format($gstVal, 2) . '%';
+                    $rateVal = (float) ($prod->standard_rate ?? $prod->current_rate_per_kg ?? 0);
+                    $primaryPhoto = $prod->primaryPhoto;
+                @endphp
 
-                        <!-- Product Documents & Media Indicators -->
-                        <td class="p-3.5">
+                <div class="bg-white rounded-2xl sm:rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] hover:shadow-md transition-all p-5 flex flex-col justify-between gap-4">
+                    <!-- Top Identity & Thumbnail -->
+                    <div class="space-y-3">
+                        <div class="flex items-start justify-between gap-3">
+                            <div class="flex items-start gap-3 min-w-0">
+                                <a href="{{ route('products.show', $prod) }}"
+                                    class="w-12 h-12 rounded-2xl bg-[#F5F6F8] border border-neutral-200/80 overflow-hidden flex items-center justify-center shrink-0">
+                                    @if($primaryPhoto)
+                                        <img src="{{ route('products.documents.preview', [$prod, $primaryPhoto]) }}"
+                                            alt="{{ $prod->product_name }}" class="w-full h-full object-cover">
+                                    @else
+                                        <span class="text-xl">📦</span>
+                                    @endif
+                                </a>
+
+                                <div class="min-w-0 space-y-1">
+                                    <div class="flex items-center gap-1.5 flex-wrap">
+                                        <a href="{{ route('products.show', $prod) }}"
+                                            class="px-2 py-0.5 rounded-lg bg-[#F5F6F8] hover:bg-[#D7FF53] hover:text-[#091315] border border-neutral-200/80 font-mono font-black text-neutral-900 text-xs transition-colors">
+                                            {{ $prod->product_code }}
+                                        </a>
+                                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full border {{ $catClass }}">
+                                            {{ $catLabel }}
+                                        </span>
+                                        @if(!$prod->is_active)
+                                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-500 border border-neutral-200">
+                                                Inactive
+                                            </span>
+                                        @endif
+                                    </div>
+
+                                    <a href="{{ route('products.show', $prod) }}"
+                                        class="font-extrabold text-sm text-neutral-900 hover:underline block leading-snug font-display">
+                                        {{ $prod->product_name }}
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+
+                        <p class="text-[11px] text-neutral-500 line-clamp-2">
+                            {{ $prod->packaging ?: '20 KGs Two Poly Liner Bags with Laminated Paper Bag' }}
+                        </p>
+
+                        <!-- Pricing, HSN & GST Metrics Strip -->
+                        <div class="grid grid-cols-3 gap-2 p-3 rounded-2xl bg-[#F5F6F8] border border-neutral-200/60 text-xs">
+                            <div>
+                                <span class="text-[10px] font-bold uppercase text-neutral-400 font-mono block">Rate / KG</span>
+                                <span class="font-black text-neutral-900 font-display text-sm">₹{{ number_format($rateVal, 2) }}</span>
+                            </div>
+                            <div>
+                                <span class="text-[10px] font-bold uppercase text-neutral-400 font-mono block">HSN Code</span>
+                                <span class="font-mono font-bold text-neutral-800">{{ $prod->hsn_code ?: '07129090' }}</span>
+                            </div>
+                            <div class="text-right">
+                                <span class="text-[10px] font-bold uppercase text-neutral-400 font-mono block">GST Rate</span>
+                                <span class="inline-block px-2 py-0.5 rounded-full font-mono font-bold text-[11px] {{ $gstVal == 0.0 ? 'bg-neutral-200/80 text-neutral-700' : 'bg-emerald-100 text-emerald-800' }}">
+                                    {{ $gstFormatted }}
+                                </span>
+                            </div>
+                        </div>
+
+                        <!-- Documents & Media Summary Badges -->
+                        <div class="pt-1">
                             <div class="flex items-center gap-1.5 flex-wrap cursor-pointer group"
                                 @click="openQuickDocsModal(@js($prod))"
                                 title="Click to view documents, preview, download, or share">
                                 @if($totalAssets === 0)
                                     <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-neutral-100 group-hover:bg-[#D7FF53] group-hover:text-[#091315] text-neutral-500 font-bold text-[10px] transition-colors border border-dashed border-neutral-300">
-                                        <span>➕</span>
-                                        <span>Add Docs</span>
+                                        <span>+</span>
+                                        <span>Add Documents &amp; Media</span>
                                     </span>
                                 @else
                                     @if($badgeSummary['photos_count'] > 0)
@@ -157,7 +219,7 @@
                                         </span>
                                     @endif
 
-                                    @if($badgeSummary['has_specification'])
+                                    @if($badgeSummary['has_spec'])
                                         <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-blue-50 text-blue-700 font-bold text-[10px] border border-blue-200/70"
                                             title="Technical Data / Specification Sheet Available">
                                             <span>📋</span>
@@ -182,34 +244,42 @@
                                     @endif
                                 @endif
                             </div>
-                        </td>
+                        </div>
+                    </div>
 
-                        <td class="p-3.5 text-right space-x-1.5 whitespace-nowrap">
-                            <button @click="openQuickDocsModal(@js($prod))"
-                                class="px-2.5 py-1 text-xs font-bold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-lg transition-colors cursor-pointer"
+                    <!-- Card Actions -->
+                    <div class="pt-3 border-t border-neutral-100 flex items-center justify-between gap-2">
+                        <a href="{{ route('products.show', $prod) }}"
+                            class="px-3 py-1.5 rounded-full text-[11px] font-bold text-neutral-700 bg-[#F5F6F8] hover:bg-neutral-200 border border-neutral-200/80 transition-colors">
+                            Dossier →
+                        </a>
+
+                        <div class="flex items-center gap-1.5">
+                            <button type="button" @click="openQuickDocsModal(@js($prod))"
+                                class="px-2.5 py-1.5 text-[11px] font-bold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 rounded-xl transition-colors cursor-pointer"
                                 title="Quick Document Viewer">
                                 📁 Docs
                             </button>
-                            <button @click="openEditModal(@js($prod))"
-                                class="px-2.5 py-1 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer">
+                            <button type="button" @click="openEditModal(@js($prod))"
+                                class="px-2.5 py-1.5 text-[11px] font-bold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] rounded-xl transition-colors cursor-pointer">
                                 Edit
                             </button>
-                            <form action="{{ route('products.destroy', $prod->id) }}" method="POST" class="inline-block"
-                                onsubmit="return confirm('Delete product {{ $prod->product_name }}?');">
+                            <form action="{{ route('products.destroy', $prod) }}" method="POST" class="inline-block"
+                                onsubmit="return confirm('Delete product {{ addslashes($prod->product_name) }}?');">
                                 @csrf
                                 <button type="submit"
-                                    class="px-2.5 py-1 text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer">
+                                    class="px-2.5 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50 rounded-xl transition-colors cursor-pointer">
                                     Delete
                                 </button>
                             </form>
-                        </td>
-                    </tr>
-                    @endforeach
-                </tbody>
-            </table>
+                        </div>
+                    </div>
+                </div>
+            @endforeach
         </div>
-        @endif
-    </div>
+
+        <x-pagination :paginator="$products" label="products" />
+    @endif
 
     <!-- Quick Documents Side Panel / Modal -->
     <template x-teleport="body">
@@ -255,7 +325,7 @@
                     </div>
 
                     <template x-if="docList.photos.length > 0 || docList.documents.length > 0">
-                        <a :href="'/products/' + (quickProduct ? quickProduct.id : '') + '/documents/download-all'"
+                        <a :href="'/products/' + (quickProduct ? quickProduct.public_id : '') + '/documents/download-all'"
                             class="px-2.5 py-1.5 text-neutral-700 hover:text-neutral-900 font-bold text-xs flex items-center gap-1 hover:underline">
                             <span>⬇</span>
                             <span>ZIP All</span>
@@ -265,7 +335,6 @@
 
                 <!-- Panel Content -->
                 <div class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-6 touch-scroll">
-                    <!-- Loading state -->
                     <div x-show="isLoadingDocs" class="py-12 text-center space-y-2">
                         <div class="w-8 h-8 border-3 border-neutral-300 border-t-[#091315] rounded-full animate-spin mx-auto"></div>
                         <p class="text-xs text-neutral-500 font-medium">Loading product assets...</p>
@@ -287,7 +356,7 @@
                             </template>
 
                             <div class="grid grid-cols-3 gap-2.5" x-show="docList.photos.length > 0">
-                                <template x-for="photo in docList.photos" :key="photo.id">
+                                <template x-for="photo in docList.photos" :key="photo.public_id || photo.id">
                                     <div class="relative group bg-neutral-100 rounded-xl overflow-hidden border border-neutral-200 aspect-square flex flex-col justify-end">
                                         <img :src="photo.preview_url" :alt="photo.file_name"
                                             class="absolute inset-0 w-full h-full object-cover">
@@ -315,7 +384,7 @@
                         <div class="space-y-3 mt-6 pt-6 border-t border-neutral-100">
                             <div class="flex items-center justify-between">
                                 <h4 class="font-extrabold text-neutral-900 text-xs flex items-center gap-1.5 uppercase tracking-wider font-mono">
-                                    <span>📑</span> Technical Documents & Certificates (<span x-text="docList.documents.length"></span>)
+                                    <span>📑</span> Technical Documents &amp; Certificates (<span x-text="docList.documents.length"></span>)
                                 </h4>
                             </div>
 
@@ -326,7 +395,7 @@
                             </template>
 
                             <div class="space-y-2" x-show="docList.documents.length > 0">
-                                <template x-for="doc in docList.documents" :key="doc.id">
+                                <template x-for="doc in docList.documents" :key="doc.public_id || doc.id">
                                     <div class="p-3 rounded-2xl bg-neutral-50 hover:bg-neutral-100/80 border border-neutral-200/80 transition-colors flex items-center justify-between gap-3">
                                         <div class="space-y-1 min-w-0">
                                             <div class="flex items-center gap-1.5 flex-wrap">
@@ -458,7 +527,6 @@
             class="fixed inset-0 z-[100] bg-black/60 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
             <div @click.outside="showAddModal = false"
                 class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-neutral-200/80 max-w-xl w-full overflow-hidden max-h-[92vh] flex flex-col text-xs">
-                <!-- Modal Header -->
                 <div class="p-4 sm:p-5 bg-[#091315] text-white flex items-center justify-between shrink-0">
                     <div class="flex items-center gap-2.5">
                         <div class="w-9 h-9 rounded-2xl bg-[#D7FF53]/20 border border-[#D7FF53]/30 text-[#D7FF53] flex items-center justify-center text-lg font-bold">
@@ -466,7 +534,7 @@
                         </div>
                         <div>
                             <h3 class="font-extrabold text-sm tracking-tight text-white font-display">Add Catalog Product</h3>
-                            <p class="text-[11px] text-[#D7FF53] font-mono">Standard Export Cut & Packaging</p>
+                            <p class="text-[11px] text-[#D7FF53] font-mono">Standard Export Cut &amp; Packaging</p>
                         </div>
                     </div>
                     <button type="button" @click="showAddModal = false"
@@ -476,7 +544,6 @@
                 <form action="{{ route('products.store') }}" method="POST"
                     class="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto flex-1 touch-scroll">
                     @csrf
-                    <!-- Quick Presets -->
                     <div>
                         <label class="block font-bold text-neutral-700 mb-1.5">Quick Pick Industry Standard Cut:</label>
                         <div class="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-1.5 bg-neutral-50 rounded-xl border border-neutral-200 touch-scroll">
@@ -490,7 +557,7 @@
 
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div class="sm:col-span-2">
-                            <label class="block font-bold text-neutral-700 mb-1">Product Description & Cut *</label>
+                            <label class="block font-bold text-neutral-700 mb-1">Product Description &amp; Cut *</label>
                             <input type="text" name="product_name" x-model="form.product_name"
                                 @input="onProductNameInput()" list="standardCutsList" required
                                 placeholder="e.g. Dehydrated Garlic Powder (80-100 Mesh)"
@@ -505,6 +572,16 @@
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label class="block font-bold text-neutral-700 mb-1">Category</label>
+                            <select name="category_id" x-model="form.category_id"
+                                class="w-full px-3 py-2 border border-neutral-300 rounded-xl font-bold bg-white focus:ring-2 focus:ring-[#091315]">
+                                <option value="">Auto-detect from product name</option>
+                                @foreach($categories as $cat)
+                                    <option value="{{ $cat->id }}">{{ $cat->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
                         <div class="relative">
                             <label class="block font-bold text-neutral-700 mb-1">HSN Code (GST Tariff) *</label>
                             <input type="text" name="hsn_code" x-model="form.hsn_code" required
@@ -512,25 +589,26 @@
                                 placeholder="e.g. 07129020"
                                 class="w-full px-3 py-2 border border-neutral-300 rounded-xl font-mono font-bold focus:ring-2 focus:ring-[#091315]">
                         </div>
-                        <div>
-                            <label class="block font-bold text-neutral-700 mb-1">Market Reference Rate / KG (₹) *</label>
-                            <input type="number" step="0.01" name="standard_rate" x-model="form.standard_rate" required
-                                placeholder="e.g. 140.00"
-                                class="w-full px-3 py-2 border border-neutral-300 rounded-xl font-bold focus:ring-2 focus:ring-[#091315]">
-                        </div>
                     </div>
 
                     <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label class="block font-bold text-neutral-700 mb-1">GST Tax Rate (%) *</label>
-                            <input type="number" step="0.01" name="tax_rate_percent" x-model="form.tax_rate_percent" required
+                            <label class="block font-bold text-neutral-700 mb-1">Market Reference Rate / KG (₹) *</label>
+                            <input type="number" step="0.01" min="0" name="standard_rate" x-model="form.standard_rate" required
+                                placeholder="e.g. 140.00"
                                 class="w-full px-3 py-2 border border-neutral-300 rounded-xl font-bold focus:ring-2 focus:ring-[#091315]">
                         </div>
                         <div>
-                            <label class="block font-bold text-neutral-700 mb-1">Default Packaging</label>
-                            <input type="text" name="packaging" x-model="form.packaging"
-                                class="w-full px-3 py-2 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-[#091315]">
+                            <label class="block font-bold text-neutral-700 mb-1">GST Tax Rate (%) *</label>
+                            <input type="number" step="0.01" min="0" max="100" name="tax_rate_percent" x-model="form.tax_rate_percent" required
+                                class="w-full px-3 py-2 border border-neutral-300 rounded-xl font-bold focus:ring-2 focus:ring-[#091315]">
                         </div>
+                    </div>
+
+                    <div>
+                        <label class="block font-bold text-neutral-700 mb-1">Default Packaging</label>
+                        <input type="text" name="packaging" x-model="form.packaging"
+                            class="w-full px-3 py-2 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-[#091315]">
                     </div>
 
                     <div class="pt-3 border-t border-neutral-100 flex justify-end gap-2 shrink-0">
@@ -552,7 +630,7 @@
             class="fixed inset-0 z-[100] bg-black/60 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
             <div @click.outside="isEditModalOpen = false"
                 class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-neutral-200/80 max-w-2xl w-full overflow-hidden max-h-[92vh] flex flex-col text-xs">
-                
+
                 <!-- Modal Header -->
                 <div class="p-4 sm:p-5 bg-[#091315] text-white flex items-center justify-between shrink-0">
                     <div class="flex items-center gap-2.5">
@@ -581,7 +659,7 @@
                         class="px-4 py-2 font-bold text-xs rounded-t-xl transition-colors cursor-pointer flex items-center gap-1.5"
                         :class="activeEditTab === 'docs' ? 'bg-white text-neutral-900 border-t border-x border-neutral-200 shadow-2xs font-extrabold' : 'text-neutral-500 hover:text-neutral-800'">
                         <span>📁</span>
-                        <span>Documents & Media</span>
+                        <span>Documents &amp; Media</span>
                         <span class="px-1.5 py-0.2 rounded-full bg-neutral-200 text-neutral-700 text-[10px] font-mono"
                             x-text="docList.photos.length + docList.documents.length"></span>
                     </button>
@@ -589,12 +667,12 @@
 
                 <!-- TAB 1: Product Master Fields Form -->
                 <div x-show="activeEditTab === 'master'" class="flex-1 overflow-y-auto p-4 sm:p-5 flex flex-col justify-between">
-                    <form :action="'/products/' + (editProduct ? editProduct.id : '') + '/update'" method="POST"
+                    <form :action="'/products/' + (editProduct ? editProduct.public_id : '') + '/update'" method="POST"
                         class="space-y-3.5 text-xs">
                         @csrf
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div class="sm:col-span-2">
-                                <label class="block font-bold text-neutral-700 mb-1">Product Description & Cut *</label>
+                                <label class="block font-bold text-neutral-700 mb-1">Product Description &amp; Cut *</label>
                                 <input type="text" name="product_name" x-model="editProduct.product_name" required
                                     class="w-full px-3 py-2 border border-neutral-300 rounded-xl font-bold focus:ring-2 focus:ring-[#091315]">
                             </div>
@@ -607,28 +685,48 @@
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
+                                <label class="block font-bold text-neutral-700 mb-1">Category</label>
+                                <select name="category_id" x-model="editProduct.category_id"
+                                    class="w-full px-3 py-2 border border-neutral-300 rounded-xl font-bold bg-white focus:ring-2 focus:ring-[#091315]">
+                                    <option value="">Preserve existing / Auto-detect</option>
+                                    @foreach($categories as $cat)
+                                        <option value="{{ $cat->id }}">{{ $cat->name }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div>
                                 <label class="block font-bold text-neutral-700 mb-1">HSN Code (GST Tariff)</label>
                                 <input type="text" name="hsn_code" x-model="editProduct.hsn_code"
                                     class="w-full px-3 py-2 border border-neutral-300 rounded-xl font-mono font-bold focus:ring-2 focus:ring-[#091315]">
-                            </div>
-                            <div>
-                                <label class="block font-bold text-neutral-700 mb-1">Market Reference Rate / KG (₹) *</label>
-                                <input type="number" step="0.01" name="standard_rate" x-model="editProduct.standard_rate" required
-                                    class="w-full px-3 py-2 border border-neutral-300 rounded-xl font-bold focus:ring-2 focus:ring-[#091315]">
                             </div>
                         </div>
 
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
-                                <label class="block font-bold text-neutral-700 mb-1">GST Tax Rate (%)</label>
-                                <input type="number" step="0.01" name="tax_rate_percent" x-model="editProduct.tax_rate_percent"
+                                <label class="block font-bold text-neutral-700 mb-1">Market Reference Rate / KG (₹) *</label>
+                                <input type="number" step="0.01" min="0" name="standard_rate" x-model="editProduct.standard_rate" required
                                     class="w-full px-3 py-2 border border-neutral-300 rounded-xl font-bold focus:ring-2 focus:ring-[#091315]">
                             </div>
                             <div>
-                                <label class="block font-bold text-neutral-700 mb-1">Packaging Spec</label>
-                                <input type="text" name="packaging" x-model="editProduct.packaging"
-                                    class="w-full px-3 py-2 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-[#091315]">
+                                <label class="block font-bold text-neutral-700 mb-1">GST Tax Rate (%) *</label>
+                                <input type="number" step="0.01" min="0" max="100" name="tax_rate_percent" x-model="editProduct.tax_rate_percent" required
+                                    class="w-full px-3 py-2 border border-neutral-300 rounded-xl font-bold focus:ring-2 focus:ring-[#091315]">
                             </div>
+                        </div>
+
+                        <div>
+                            <label class="block font-bold text-neutral-700 mb-1">Packaging Spec</label>
+                            <input type="text" name="packaging" x-model="editProduct.packaging"
+                                class="w-full px-3 py-2 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-[#091315]">
+                        </div>
+
+                        <div class="pt-1">
+                            <input type="hidden" name="is_active" value="0">
+                            <label class="inline-flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" name="is_active" value="1" x-model="editProduct.is_active"
+                                    class="rounded text-[#091315] focus:ring-[#091315]">
+                                <span class="font-bold text-neutral-700">Active SKU in Catalog</span>
+                            </label>
                         </div>
 
                         <div class="pt-4 border-t border-neutral-100 flex justify-end gap-2 shrink-0">
@@ -644,8 +742,7 @@
 
                 <!-- TAB 2: Documents & Media Management (Photos + Docs) -->
                 <div x-show="activeEditTab === 'docs'" class="flex-1 overflow-y-auto p-4 sm:p-5 space-y-6 touch-scroll">
-                    
-                    <!-- Top Action Bar for Documents Tab -->
+
                     <div class="flex items-center justify-between gap-3 p-3 bg-neutral-50 rounded-2xl border border-neutral-200">
                         <div class="text-xs text-neutral-600 font-medium">
                             Manage quality inspection photos, certificates of analysis, technical specifications, and MSDS.
@@ -672,7 +769,6 @@
                             </div>
                         </div>
 
-                        <!-- Photo Upload Dropzone -->
                         <div class="relative border-2 border-dashed border-neutral-300 hover:border-[#091315] rounded-2xl p-4 text-center bg-white transition-colors cursor-pointer group"
                             @dragover.prevent=""
                             @drop.prevent="handlePhotoDrop($event)">
@@ -680,7 +776,7 @@
                                 @change="handlePhotoSelect($event)">
                             <div class="space-y-1">
                                 <span class="text-2xl block">🖼️</span>
-                                <p class="text-xs font-bold text-neutral-700">Drag & drop photos here, or <span class="text-blue-600 underline">browse</span></p>
+                                <p class="text-xs font-bold text-neutral-700">Drag &amp; drop photos here, or <span class="text-blue-600 underline">browse</span></p>
                                 <p class="text-[10px] text-neutral-400 font-mono">PNG, JPG, WEBP up to 20MB per photo</p>
                             </div>
                             <div x-show="isUploadingPhotos" class="absolute inset-0 bg-white/90 flex items-center justify-center gap-2">
@@ -689,7 +785,6 @@
                             </div>
                         </div>
 
-                        <!-- Photos Grid with Reorder, Primary Star, Preview, Delete -->
                         <template x-if="docList.photos.length === 0">
                             <div class="text-center py-4 text-neutral-400 text-xs italic">
                                 No photos uploaded for this product yet.
@@ -697,19 +792,17 @@
                         </template>
 
                         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3" x-show="docList.photos.length > 0">
-                            <template x-for="(photo, index) in docList.photos" :key="photo.id">
+                            <template x-for="(photo, index) in docList.photos" :key="photo.public_id || photo.id">
                                 <div class="bg-white rounded-xl border border-neutral-200 overflow-hidden group flex flex-col shadow-2xs">
                                     <div class="aspect-square relative bg-neutral-100 flex items-center justify-center">
                                         <img :src="photo.preview_url" :alt="photo.file_name" class="w-full h-full object-cover">
-                                        
-                                        <!-- Primary Badge / Button -->
-                                        <button type="button" @click="setPrimaryPhoto(photo.id)"
+
+                                        <button type="button" @click="setPrimaryPhoto(photo.public_id)"
                                             class="absolute top-1.5 left-1.5 px-2 py-0.5 rounded-md text-[9px] font-black uppercase font-mono shadow-xs transition-colors cursor-pointer"
                                             :class="photo.is_primary ? 'bg-[#091315] text-[#D7FF53] border border-[#D7FF53]/40' : 'bg-black/60 text-white hover:bg-black/80'">
                                             <span x-text="photo.is_primary ? '★ Primary' : '☆ Set Primary'"></span>
                                         </button>
 
-                                        <!-- Hover Controls -->
                                         <div class="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5">
                                             <button type="button" @click="openPreview(photo.preview_url, photo.file_name, photo.mime_type)"
                                                 class="p-1.5 bg-white text-neutral-800 rounded-lg text-xs font-bold shadow-xs hover:bg-neutral-100 cursor-pointer" title="Preview">
@@ -719,14 +812,13 @@
                                                 class="p-1.5 bg-[#D7FF53] text-[#091315] rounded-lg text-xs font-bold shadow-xs hover:bg-[#c8f043]" title="Download">
                                                 ⬇
                                             </a>
-                                            <button type="button" @click="deleteDoc(photo.id)"
+                                            <button type="button" @click="deleteDoc(photo.public_id)"
                                                 class="p-1.5 bg-rose-600 text-white rounded-lg text-xs font-bold shadow-xs hover:bg-rose-700 cursor-pointer" title="Delete">
                                                 🗑
                                             </button>
                                         </div>
                                     </div>
 
-                                    <!-- Reorder Controls & Filename -->
                                     <div class="p-2 border-t border-neutral-100 flex items-center justify-between gap-1 text-[11px]">
                                         <span class="truncate font-bold text-neutral-700 text-[10px]" x-text="photo.file_name"></span>
                                         <div class="flex items-center gap-0.5 shrink-0">
@@ -745,20 +837,19 @@
                         </div>
                     </div>
 
-                    <!-- SECTION B: DOCUMENTS (COA, SPEC SHEET, MSDS, OTHER) -->
+                    <!-- SECTION B: DOCUMENTS -->
                     <div class="bg-neutral-50/70 p-4 rounded-2xl border border-neutral-200/80 space-y-4">
                         <div class="flex items-center justify-between">
                             <div>
                                 <h4 class="font-extrabold text-neutral-900 text-xs flex items-center gap-2">
                                     <span>📑</span>
-                                    <span>Certificates & Technical Documents</span>
+                                    <span>Certificates &amp; Technical Documents</span>
                                     <span class="font-mono text-[10px] text-neutral-500 font-bold" x-text="'(' + docList.documents.length + ')'"></span>
                                 </h4>
                                 <p class="text-[11px] text-neutral-500 mt-0.5">COA, Technical Data Sheets, MSDS, Quality Lab Reports</p>
                             </div>
                         </div>
 
-                        <!-- Document Upload Form (Drag & Drop or Manual) -->
                         <form @submit.prevent="submitDocumentUpload()" class="p-3.5 bg-white rounded-2xl border border-neutral-200 space-y-3">
                             <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                                 <div>
@@ -811,7 +902,6 @@
                             </div>
                         </form>
 
-                        <!-- Existing Documents List -->
                         <template x-if="docList.documents.length === 0">
                             <div class="text-center py-4 text-neutral-400 text-xs italic">
                                 No technical documents or certificates uploaded yet.
@@ -819,7 +909,7 @@
                         </template>
 
                         <div class="space-y-2" x-show="docList.documents.length > 0">
-                            <template x-for="doc in docList.documents" :key="doc.id">
+                            <template x-for="doc in docList.documents" :key="doc.public_id || doc.id">
                                 <div class="p-3 bg-white rounded-2xl border border-neutral-200 flex items-center justify-between gap-3">
                                     <div class="space-y-1 min-w-0">
                                         <div class="flex items-center gap-1.5 flex-wrap">
@@ -828,7 +918,7 @@
                                                 <span x-text="doc.type_icon"></span>
                                                 <span x-text="doc.type_label"></span>
                                             </span>
-                                            <button type="button" @click="toggleLatest(doc.id)"
+                                            <button type="button" @click="toggleLatest(doc.public_id)"
                                                 class="px-1.5 py-0.5 rounded text-[9px] font-black font-mono uppercase transition-colors cursor-pointer"
                                                 :class="doc.is_latest ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200' : 'bg-neutral-100 text-neutral-500 hover:bg-neutral-200'">
                                                 <span x-text="doc.is_latest ? '✓ Latest' : 'Set Latest'"></span>
@@ -862,7 +952,7 @@
                                             class="p-1.5 rounded-lg bg-[#091315] hover:bg-black text-[#D7FF53] text-xs cursor-pointer" title="Download">
                                             ⬇
                                         </a>
-                                        <button type="button" @click="deleteDoc(doc.id)"
+                                        <button type="button" @click="deleteDoc(doc.public_id)"
                                             class="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs cursor-pointer" title="Delete">
                                             🗑
                                         </button>
@@ -882,7 +972,6 @@
             class="fixed inset-0 z-[110] bg-black/60 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
             <div @click.outside="isShareModalOpen = false"
                 class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-neutral-200/80 max-w-lg w-full overflow-hidden max-h-[92vh] flex flex-col text-xs">
-                <!-- Modal Header -->
                 <div class="p-4 sm:p-5 bg-[#091315] text-white flex items-center justify-between shrink-0">
                     <div class="flex items-center gap-2.5">
                         <div class="w-9 h-9 rounded-2xl bg-[#D7FF53]/20 border border-[#D7FF53]/30 text-[#D7FF53] flex items-center justify-center text-lg font-bold">
@@ -898,7 +987,6 @@
                 </div>
 
                 <div class="p-4 sm:p-5 space-y-4 overflow-y-auto flex-1 touch-scroll">
-                    <!-- Link generation form -->
                     <form @submit.prevent="generateShareLink()" class="space-y-3.5">
                         <div>
                             <label class="block font-bold text-neutral-700 mb-1">Share Title</label>
@@ -931,7 +1019,6 @@
                                 class="w-full px-3 py-2 border border-neutral-300 rounded-xl focus:ring-2 focus:ring-[#091315]">
                         </div>
 
-                        <!-- Document Selector Checkboxes -->
                         <div>
                             <div class="flex items-center justify-between mb-1.5">
                                 <label class="font-bold text-neutral-700">Select Assets to Include:</label>
@@ -958,7 +1045,6 @@
                         </button>
                     </form>
 
-                    <!-- Newly Generated Share Link Box -->
                     <div x-show="newShareUrl" class="p-4 bg-emerald-50 rounded-2xl border border-emerald-200 space-y-3">
                         <div class="flex items-center justify-between">
                             <span class="font-bold text-emerald-900 text-xs flex items-center gap-1.5">
@@ -1029,12 +1115,15 @@ function productsManager() {
         quickProduct: null,
         editProduct: {
             id: '',
+            public_id: '',
             product_name: '',
             product_code: '',
+            category_id: '',
             hsn_code: '07129020',
             standard_rate: '',
             tax_rate_percent: '5.00',
-            packaging: ''
+            packaging: '',
+            is_active: true
         },
         docList: {
             photos: [],
@@ -1076,6 +1165,7 @@ function productsManager() {
         form: {
             product_name: '',
             product_code: '',
+            category_id: '',
             hsn_code: '07129020',
             standard_rate: '',
             tax_rate_percent: '5.00',
@@ -1094,7 +1184,7 @@ function productsManager() {
             { label: 'Spring Onion Flakes (DSOF)', name: 'Dehydrated Spring Onion Flakes', code: 'DSOF', hsn: '07122000', rate: '200.00' },
             { label: 'Cabbage Flakes (DCAB-F-3-5)', name: 'Dehydrated Cabbage Flakes (3-5 mm)', code: 'DCAB-F-3-5', hsn: '07129090', rate: '170.00' },
             { label: 'Carrot Flakes (DCAR-F-3-5)', name: 'Dehydrated Carrot Flakes (3-5 mm)', code: 'DCAR-F-3-5', hsn: '07129090', rate: '165.00' },
-            { label: 'Ginger Powder (DGIN-P)', name: 'Dehydrated Ginger Powder (Sonth Powder)', code: 'DGIN-P', hsn: '09101210', rate: '220.00' },
+            { label: 'Ginger Powder (DGIN-P)', name: 'Dehydrated Ginger Powder (Sonth Powder)', code: 'DGIN-P', hsn: '09101210', rate: '220.00' }
         ],
         get allAvailableAssets() {
             const list = [];
@@ -1117,10 +1207,20 @@ function productsManager() {
                 this.shareForm.selected_document_ids = this.allAvailableAssets.map(a => a.id);
             }
         },
+        activeProductPublicId() {
+            if (this.isEditModalOpen && this.editProduct && this.editProduct.public_id) {
+                return this.editProduct.public_id;
+            }
+            if (this.quickProduct && this.quickProduct.public_id) {
+                return this.quickProduct.public_id;
+            }
+            return (this.editProduct && this.editProduct.public_id) ? this.editProduct.public_id : null;
+        },
         openAddModal() {
             this.form = {
                 product_name: '',
                 product_code: '',
+                category_id: '',
                 hsn_code: '07129020',
                 standard_rate: '',
                 tax_rate_percent: '5.00',
@@ -1132,28 +1232,37 @@ function productsManager() {
         openEditModal(prod, tab = 'master') {
             this.editProduct = {
                 id: prod.id,
+                public_id: prod.public_id,
                 product_name: prod.product_name,
                 product_code: prod.product_code,
+                category_id: (prod.category_id !== null && prod.category_id !== undefined) ? String(prod.category_id) : '',
                 hsn_code: prod.hsn_code || '07129090',
-                standard_rate: prod.standard_rate || prod.current_rate_per_kg || '',
-                tax_rate_percent: prod.tax_rate_percent || '5.00',
-                packaging: prod.packaging || prod.default_packaging || '20 KGs Two Poly Liner Bags with Laminated Paper Bag'
+                standard_rate: (prod.standard_rate !== null && prod.standard_rate !== undefined && prod.standard_rate !== '')
+                    ? String(prod.standard_rate)
+                    : ((prod.current_rate_per_kg !== null && prod.current_rate_per_kg !== undefined && prod.current_rate_per_kg !== '')
+                        ? String(prod.current_rate_per_kg)
+                        : ''),
+                tax_rate_percent: (prod.tax_rate_percent !== null && prod.tax_rate_percent !== undefined && prod.tax_rate_percent !== '')
+                    ? String(prod.tax_rate_percent)
+                    : '5.00',
+                packaging: prod.packaging || prod.default_packaging || '20 KGs Two Poly Liner Bags with Laminated Paper Bag',
+                is_active: prod.is_active !== undefined ? Boolean(prod.is_active) : true
             };
             this.activeEditTab = tab;
             this.isQuickDocsOpen = false;
             this.isEditModalOpen = true;
-            this.loadProductDocuments(prod.id);
+            this.loadProductDocuments(prod.public_id);
         },
         openQuickDocsModal(prod) {
             this.quickProduct = prod;
             this.isQuickDocsOpen = true;
-            this.loadProductDocuments(prod.id);
+            this.loadProductDocuments(prod.public_id);
         },
-        async loadProductDocuments(productId) {
-            if (!productId) return;
+        async loadProductDocuments(productPublicId) {
+            if (!productPublicId) return;
             this.isLoadingDocs = true;
             try {
-                const res = await fetch(`/api/products/${productId}/documents`);
+                const res = await fetch(`/api/products/${productPublicId}/documents`);
                 const data = await res.json();
                 if (data.success) {
                     this.docList = {
@@ -1181,8 +1290,8 @@ function productsManager() {
             }
         },
         async uploadPhotos(files) {
-            const productId = this.editProduct ? this.editProduct.id : (this.quickProduct ? this.quickProduct.id : null);
-            if (!productId) return;
+            const productPublicId = this.activeProductPublicId();
+            if (!productPublicId) return;
 
             this.isUploadingPhotos = true;
             const formData = new FormData();
@@ -1192,7 +1301,7 @@ function productsManager() {
 
             try {
                 const token = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-                const res = await fetch(`/products/${productId}/photos/upload`, {
+                const res = await fetch(`/products/${productPublicId}/photos/upload`, {
                     method: 'POST',
                     headers: {
                         'X-CSRF-TOKEN': token,
@@ -1202,7 +1311,7 @@ function productsManager() {
                 });
                 const data = await res.json();
                 if (data.success) {
-                    await this.loadProductDocuments(productId);
+                    await this.loadProductDocuments(productPublicId);
                 } else {
                     alert(data.message || 'Photo upload failed');
                 }
@@ -1223,8 +1332,8 @@ function productsManager() {
             }
         },
         async submitDocumentUpload() {
-            const productId = this.editProduct ? this.editProduct.id : (this.quickProduct ? this.quickProduct.id : null);
-            if (!productId || !this.docUploadForm.file) {
+            const productPublicId = this.activeProductPublicId();
+            if (!productPublicId || !this.docUploadForm.file) {
                 alert('Please select a file to upload.');
                 return;
             }
@@ -1241,7 +1350,7 @@ function productsManager() {
 
             try {
                 const token = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-                const res = await fetch(`/products/${productId}/documents/upload`, {
+                const res = await fetch(`/products/${productPublicId}/documents/upload`, {
                     method: 'POST',
                     headers: {
                         'X-CSRF-TOKEN': token,
@@ -1262,7 +1371,7 @@ function productsManager() {
                     };
                     const fileInput = document.getElementById('docFileInput');
                     if (fileInput) fileInput.value = '';
-                    await this.loadProductDocuments(productId);
+                    await this.loadProductDocuments(productPublicId);
                 } else {
                     alert(data.message || 'Document upload failed');
                 }
@@ -1273,12 +1382,12 @@ function productsManager() {
                 this.isUploadingDoc = false;
             }
         },
-        async setPrimaryPhoto(photoId) {
-            const productId = this.editProduct ? this.editProduct.id : (this.quickProduct ? this.quickProduct.id : null);
-            if (!productId) return;
+        async setPrimaryPhoto(photoPublicId) {
+            const productPublicId = this.activeProductPublicId();
+            if (!productPublicId || !photoPublicId) return;
             try {
                 const token = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-                const res = await fetch(`/products/${productId}/photos/${photoId}/set-primary`, {
+                const res = await fetch(`/products/${productPublicId}/photos/${photoPublicId}/set-primary`, {
                     method: 'POST',
                     headers: {
                         'X-CSRF-TOKEN': token,
@@ -1287,22 +1396,21 @@ function productsManager() {
                 });
                 const data = await res.json();
                 if (data.success) {
-                    await this.loadProductDocuments(productId);
+                    await this.loadProductDocuments(productPublicId);
                 }
             } catch (err) {
                 console.error(err);
             }
         },
         async movePhoto(photoId, direction) {
-            const productId = this.editProduct ? this.editProduct.id : (this.quickProduct ? this.quickProduct.id : null);
-            if (!productId) return;
+            const productPublicId = this.activeProductPublicId();
+            if (!productPublicId) return;
             const index = this.docList.photos.findIndex(p => p.id === photoId);
             if (index === -1) return;
 
             const targetIndex = direction === 'up' ? index - 1 : index + 1;
             if (targetIndex < 0 || targetIndex >= this.docList.photos.length) return;
 
-            // Swap in array
             const photos = [...this.docList.photos];
             const temp = photos[index];
             photos[index] = photos[targetIndex];
@@ -1312,7 +1420,7 @@ function productsManager() {
             const photoIds = photos.map(p => p.id);
             try {
                 const token = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-                await fetch(`/products/${productId}/photos/reorder`, {
+                await fetch(`/products/${productPublicId}/photos/reorder`, {
                     method: 'POST',
                     headers: {
                         'X-CSRF-TOKEN': token,
@@ -1325,12 +1433,12 @@ function productsManager() {
                 console.error(err);
             }
         },
-        async toggleLatest(docId) {
-            const productId = this.editProduct ? this.editProduct.id : (this.quickProduct ? this.quickProduct.id : null);
-            if (!productId) return;
+        async toggleLatest(docPublicId) {
+            const productPublicId = this.activeProductPublicId();
+            if (!productPublicId || !docPublicId) return;
             try {
                 const token = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-                const res = await fetch(`/products/${productId}/documents/${docId}/toggle-latest`, {
+                const res = await fetch(`/products/${productPublicId}/documents/${docPublicId}/toggle-latest`, {
                     method: 'POST',
                     headers: {
                         'X-CSRF-TOKEN': token,
@@ -1339,20 +1447,20 @@ function productsManager() {
                 });
                 const data = await res.json();
                 if (data.success) {
-                    await this.loadProductDocuments(productId);
+                    await this.loadProductDocuments(productPublicId);
                 }
             } catch (err) {
                 console.error(err);
             }
         },
-        async deleteDoc(docId) {
+        async deleteDoc(docPublicId) {
             if (!confirm('Are you sure you want to delete this file? This cannot be undone.')) return;
-            const productId = this.editProduct ? this.editProduct.id : (this.quickProduct ? this.quickProduct.id : null);
-            if (!productId) return;
+            const productPublicId = this.activeProductPublicId();
+            if (!productPublicId || !docPublicId) return;
 
             try {
                 const token = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-                const res = await fetch(`/products/${productId}/documents/${docId}`, {
+                const res = await fetch(`/products/${productPublicId}/documents/${docPublicId}`, {
                     method: 'DELETE',
                     headers: {
                         'X-CSRF-TOKEN': token,
@@ -1361,7 +1469,7 @@ function productsManager() {
                 });
                 const data = await res.json();
                 if (data.success) {
-                    await this.loadProductDocuments(productId);
+                    await this.loadProductDocuments(productPublicId);
                 } else {
                     alert(data.message || 'Delete failed');
                 }
@@ -1383,13 +1491,13 @@ function productsManager() {
             this.isShareModalOpen = true;
         },
         async generateShareLink() {
-            const productId = this.shareProduct ? this.shareProduct.id : null;
-            if (!productId) return;
+            const productPublicId = this.shareProduct ? this.shareProduct.public_id : null;
+            if (!productPublicId) return;
 
             this.isGeneratingShare = true;
             try {
                 const token = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-                const res = await fetch(`/products/${productId}/documents/share`, {
+                const res = await fetch(`/products/${productPublicId}/documents/share`, {
                     method: 'POST',
                     headers: {
                         'X-CSRF-TOKEN': token,
@@ -1402,7 +1510,7 @@ function productsManager() {
                 if (data.success) {
                     this.newShareUrl = data.share_url;
                     this.newShareExpiry = data.expires_at;
-                    await this.loadProductDocuments(productId);
+                    await this.loadProductDocuments(productPublicId);
                 } else {
                     alert(data.message || 'Failed to create share link');
                 }

@@ -10,11 +10,12 @@ use App\Services\TenantManager;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Response;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use ZipArchive;
 
 class ProductDocumentController extends Controller
@@ -25,21 +26,87 @@ class ProductDocumentController extends Controller
     }
 
     /**
+     * Resolve safe storage disk + path or abort 404.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function resolveValidatedFile(ProductDocument $doc): array
+    {
+        $safePath = normalizeSafeStoragePath($doc->file_path);
+        if ($safePath === null) {
+            abort(404, 'File path is invalid.');
+        }
+
+        $disk = resolveStorageDiskForFile($safePath);
+        if (! Storage::disk($disk)->exists($safePath)) {
+            abort(404, 'File not found on storage.');
+        }
+
+        return [$disk, $safePath];
+    }
+
+    /**
+     * Stream a document inline with hardened MIME and nosniff headers.
+     */
+    private function streamInlineResponse(ProductDocument $doc)
+    {
+        [$disk, $safePath] = $this->resolveValidatedFile($doc);
+
+        $mimeType = $doc->mime_type ?: Storage::disk($disk)->mimeType($safePath) ?: 'application/octet-stream';
+        if (in_array(strtolower((string) $mimeType), ['text/html', 'application/xhtml+xml', 'image/svg+xml'], true)) {
+            $mimeType = 'application/octet-stream';
+        }
+
+        $stream = Storage::disk($disk)->readStream($safePath);
+        if ($stream === false) {
+            abort(404, 'Unable to read file stream.');
+        }
+
+        $safeFileName = sanitizeDownloadFilename($doc->file_name, 'document');
+
+        return response()->stream(function () use ($stream) {
+            fpassthru($stream);
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }, 200, [
+            'Content-Type' => $mimeType,
+            'Content-Disposition' => 'inline; filename="'.$safeFileName.'"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=86400',
+        ]);
+    }
+
+    /**
+     * Download a document as an attachment with sanitized filename and nosniff header.
+     */
+    private function downloadAttachmentResponse(ProductDocument $doc)
+    {
+        [$disk, $safePath] = $this->resolveValidatedFile($doc);
+        $safeFileName = sanitizeDownloadFilename($doc->file_name, 'document');
+
+        return Storage::disk($disk)->download($safePath, $safeFileName, [
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    /**
      * Get JSON list of all documents and photos for a product
      */
-    public function getDocuments($productId)
+    public function getDocuments(Product $product)
     {
-        $product = Product::with(['documents.createdByUser', 'shares'])->findOrFail($productId);
+        Gate::authorize('view', $product);
+
+        $product->load(['category', 'documents.createdByUser', 'shares']);
 
         $photos = $product->documents
             ->where('document_type', ProductDocument::TYPE_PHOTO)
             ->sortBy('sort_order')
             ->values()
-            ->map(function ($p) {
+            ->map(function ($p) use ($product) {
                 return array_merge($p->toArray(), [
-                    'preview_url' => route('products.documents.preview', ['productId' => $p->product_id, 'docId' => $p->id]),
-                    'download_url' => route('products.documents.download', ['productId' => $p->product_id, 'docId' => $p->id]),
-                    'file_url' => Storage::disk($this->getStorageDisk())->url($p->file_path),
+                    'preview_url' => route('products.documents.preview', [$product, $p]),
+                    'download_url' => route('products.documents.download', [$product, $p]),
                 ]);
             });
 
@@ -47,11 +114,10 @@ class ProductDocumentController extends Controller
             ->where('document_type', '!=', ProductDocument::TYPE_PHOTO)
             ->sortBy(fn ($d) => [$d->document_type, ! $d->is_latest, -$d->id])
             ->values()
-            ->map(function ($d) {
+            ->map(function ($d) use ($product) {
                 return array_merge($d->toArray(), [
-                    'preview_url' => route('products.documents.preview', ['productId' => $d->product_id, 'docId' => $d->id]),
-                    'download_url' => route('products.documents.download', ['productId' => $d->product_id, 'docId' => $d->id]),
-                    'file_url' => Storage::disk($this->getStorageDisk())->url($d->file_path),
+                    'preview_url' => route('products.documents.preview', [$product, $d]),
+                    'download_url' => route('products.documents.download', [$product, $d]),
                     'is_expired' => $d->is_expired,
                     'days_until_expiry' => $d->days_until_expiry,
                     'type_label' => $d->type_label,
@@ -66,6 +132,7 @@ class ProductDocumentController extends Controller
             'success' => true,
             'product' => [
                 'id' => $product->id,
+                'public_id' => $product->public_id,
                 'product_code' => $product->product_code,
                 'product_name' => $product->product_name,
                 'hsn_code' => $product->hsn_code,
@@ -92,9 +159,9 @@ class ProductDocumentController extends Controller
     /**
      * Upload one or multiple product photos
      */
-    public function uploadPhotos(Request $request, $productId)
+    public function uploadPhotos(Request $request, Product $product)
     {
-        $product = Product::findOrFail($productId);
+        Gate::authorize('manageDocuments', $product);
 
         $request->validate([
             'photos' => 'required',
@@ -110,7 +177,7 @@ class ProductDocumentController extends Controller
             ->where('document_type', ProductDocument::TYPE_PHOTO)
             ->count();
 
-        $disk = $this->getStorageDisk();
+        $disk = appStorageDisk();
         $uploaded = [];
 
         DB::beginTransaction();
@@ -120,8 +187,8 @@ class ProductDocumentController extends Controller
                     continue;
                 }
 
-                $originalName = $file->getClientOriginalName();
-                $extension = $file->getClientOriginalExtension();
+                $originalName = sanitizeDownloadFilename($file->getClientOriginalName(), 'photo');
+                $extension = strtolower($file->getClientOriginalExtension() ?: 'jpg');
                 $mimeType = $file->getMimeType();
                 $fileSize = $file->getSize();
 
@@ -164,7 +231,7 @@ class ProductDocumentController extends Controller
         } catch (\Throwable $e) {
             DB::rollBack();
             Log::error('Failed to upload product photos: '.$e->getMessage(), [
-                'product_id' => $productId,
+                'product_id' => $product->id,
                 'exception' => $e,
             ]);
 
@@ -182,18 +249,19 @@ class ProductDocumentController extends Controller
     /**
      * Upload a Product Document (COA, Spec Sheet, MSDS, Other)
      */
-    public function uploadDocument(Request $request, $productId)
+    public function uploadDocument(Request $request, Product $product)
     {
-        $product = Product::findOrFail($productId);
+        Gate::authorize('manageDocuments', $product);
 
         // Normalize aliases before validation
         if ($request->has('document_type')) {
-            $type = strtoupper(trim($request->input('document_type')));
+            $type = strtoupper(trim((string) $request->input('document_type')));
             if ($type === 'SPECIFICATION_SHEET') {
                 $type = ProductDocument::TYPE_SPECIFICATION;
             }
             $request->merge(['document_type' => $type]);
         }
+
         $request->validate([
             'document_type' => 'required|string|in:PHOTO,COA,SPECIFICATION,MSDS,OTHER',
             'file' => 'required_without:document|nullable|file|mimes:pdf,doc,docx,xls,xlsx,jpg,jpeg,png,webp,txt|max:51200', // max 50MB
@@ -207,16 +275,19 @@ class ProductDocumentController extends Controller
         ]);
 
         $file = $request->file('file') ?: $request->file('document');
-        $originalName = $file->getClientOriginalName();
-        $extension = $file->getClientOriginalExtension();
+        $originalName = sanitizeDownloadFilename($file->getClientOriginalName(), 'document');
+        $extension = strtolower($file->getClientOriginalExtension() ?: 'bin');
         $mimeType = $file->getMimeType();
         $fileSize = $file->getSize();
 
-        $disk = $this->getStorageDisk();
-        $type = strtoupper($request->input('document_type'));
+        $disk = appStorageDisk();
+        $type = strtoupper((string) $request->input('document_type'));
+        $requestedFileName = $request->input('file_name')
+            ? sanitizeDownloadFilename($request->input('file_name'), $originalName)
+            : $originalName;
         $title = $request->input('title') ?: ($request->input('file_name') ?: pathinfo($originalName, PATHINFO_FILENAME));
-        $fileName = $request->input('file_name') ?: $originalName;
-        if (! str_contains($fileName, '.') && ! empty($extension)) {
+        $fileName = $requestedFileName;
+        if (! str_contains($fileName, '.') && $extension !== '') {
             $fileName .= '.'.$extension;
         }
 
@@ -231,7 +302,6 @@ class ProductDocumentController extends Controller
 
         DB::beginTransaction();
         try {
-            // If marked as latest, unmark previous latest of same type
             if ($isLatest) {
                 ProductDocument::where('product_id', $product->id)
                     ->where('document_type', $type)
@@ -270,7 +340,7 @@ class ProductDocumentController extends Controller
         } catch (\Throwable $e) {
             DB::rollBack();
             Log::error('Failed to upload document: '.$e->getMessage(), [
-                'product_id' => $productId,
+                'product_id' => $product->id,
                 'exception' => $e,
             ]);
 
@@ -288,12 +358,15 @@ class ProductDocumentController extends Controller
     /**
      * Set a photo as the primary product image
      */
-    public function setPrimaryPhoto(Request $request, $productId, $docId)
+    public function setPrimaryPhoto(Product $product, ProductDocument $productDocument)
     {
-        $product = Product::findOrFail($productId);
-        $doc = ProductDocument::where('product_id', $product->id)->findOrFail($docId);
+        Gate::authorize('manageDocuments', $product);
 
-        if ($doc->document_type !== ProductDocument::TYPE_PHOTO) {
+        if ((int) $productDocument->product_id !== (int) $product->id) {
+            abort(404);
+        }
+
+        if ($productDocument->document_type !== ProductDocument::TYPE_PHOTO) {
             return response()->json(['success' => false, 'message' => 'Document is not a photo.'], 422);
         }
 
@@ -303,7 +376,7 @@ class ProductDocumentController extends Controller
                 ->where('document_type', ProductDocument::TYPE_PHOTO)
                 ->update(['is_primary' => false]);
 
-            $doc->update(['is_primary' => true]);
+            $productDocument->update(['is_primary' => true]);
             DB::commit();
 
             return response()->json([
@@ -320,18 +393,25 @@ class ProductDocumentController extends Controller
     /**
      * Reorder photos
      */
-    public function reorderPhotos(Request $request, $productId)
+    public function reorderPhotos(Request $request, Product $product)
     {
-        $product = Product::findOrFail($productId);
-        $photoIds = $request->input('photo_ids', []);
+        Gate::authorize('manageDocuments', $product);
 
-        if (! is_array($photoIds) || empty($photoIds)) {
-            return response()->json(['success' => false, 'message' => 'Invalid photo IDs.'], 422);
-        }
+        $validated = $request->validate([
+            'photo_ids' => ['required', 'array', 'min:1'],
+            'photo_ids.*' => [
+                'required',
+                'integer',
+                Rule::exists('product_documents', 'id')
+                    ->where('tenant_id', $product->tenant_id)
+                    ->where('product_id', $product->id)
+                    ->where('document_type', ProductDocument::TYPE_PHOTO),
+            ],
+        ]);
 
         DB::beginTransaction();
         try {
-            foreach ($photoIds as $order => $id) {
+            foreach ($validated['photo_ids'] as $order => $id) {
                 ProductDocument::where('product_id', $product->id)
                     ->where('document_type', ProductDocument::TYPE_PHOTO)
                     ->where('id', $id)
@@ -350,29 +430,32 @@ class ProductDocumentController extends Controller
     /**
      * Toggle document latest version flag
      */
-    public function toggleLatest(Request $request, $productId, $docId)
+    public function toggleLatest(Product $product, ProductDocument $productDocument)
     {
-        $product = Product::findOrFail($productId);
-        $doc = ProductDocument::where('product_id', $product->id)->findOrFail($docId);
+        Gate::authorize('manageDocuments', $product);
 
-        $newVal = ! $doc->is_latest;
+        if ((int) $productDocument->product_id !== (int) $product->id) {
+            abort(404);
+        }
+
+        $newVal = ! $productDocument->is_latest;
 
         DB::beginTransaction();
         try {
             if ($newVal) {
                 ProductDocument::where('product_id', $product->id)
-                    ->where('document_type', $doc->document_type)
-                    ->where('id', '!=', $doc->id)
+                    ->where('document_type', $productDocument->document_type)
+                    ->where('id', '!=', $productDocument->id)
                     ->update(['is_latest' => false]);
             }
 
-            $doc->update(['is_latest' => $newVal]);
+            $productDocument->update(['is_latest' => $newVal]);
             DB::commit();
 
             return response()->json([
                 'success' => true,
-                'is_latest' => $doc->is_latest,
-                'message' => $doc->is_latest ? 'Marked as latest version.' : 'Unmarked from latest.',
+                'is_latest' => $productDocument->is_latest,
+                'message' => $productDocument->is_latest ? 'Marked as latest version.' : 'Unmarked from latest.',
             ]);
         } catch (\Throwable $e) {
             DB::rollBack();
@@ -384,57 +467,46 @@ class ProductDocumentController extends Controller
     /**
      * Preview document inline in browser
      */
-    public function preview($productId, $docId)
+    public function preview(Product $product, ProductDocument $productDocument)
     {
-        $product = Product::findOrFail($productId);
-        $doc = ProductDocument::where('product_id', $product->id)->findOrFail($docId);
+        Gate::authorize('view', $product);
 
-        $disk = $this->getStorageDisk($doc->file_path);
-        if (! Storage::disk($disk)->exists($doc->file_path)) {
-            abort(404, 'File not found on storage.');
+        if ((int) $productDocument->product_id !== (int) $product->id) {
+            abort(404);
         }
 
-        $mimeType = $doc->mime_type ?: Storage::disk($disk)->mimeType($doc->file_path) ?: 'application/octet-stream';
-        $fileContent = Storage::disk($disk)->get($doc->file_path);
-
-        return Response::make($fileContent, 200, [
-            'Content-Type' => $mimeType,
-            'Content-Disposition' => 'inline; filename="'.addslashes($doc->file_name).'"',
-            'Cache-Control' => 'private, max-age=86400',
-        ]);
+        return $this->streamInlineResponse($productDocument);
     }
 
     /**
      * Download document as attachment
      */
-    public function download($productId, $docId)
+    public function download(Product $product, ProductDocument $productDocument)
     {
-        $product = Product::findOrFail($productId);
-        $doc = ProductDocument::where('product_id', $product->id)->findOrFail($docId);
+        Gate::authorize('view', $product);
 
-        $disk = $this->getStorageDisk($doc->file_path);
-        if (! Storage::disk($disk)->exists($doc->file_path)) {
-            abort(404, 'File not found on storage.');
+        if ((int) $productDocument->product_id !== (int) $product->id) {
+            abort(404);
         }
 
-        return Storage::disk($disk)->download($doc->file_path, $doc->file_name);
-
+        return $this->downloadAttachmentResponse($productDocument);
     }
 
     /**
      * Download all documents and photos of a product as a ZIP
      */
-    public function downloadAllZip($productId)
+    public function downloadAllZip(Product $product)
     {
-        $product = Product::with('documents')->findOrFail($productId);
+        Gate::authorize('view', $product);
+
+        $product->load('documents');
         $docs = $product->documents;
 
         if ($docs->isEmpty()) {
             return back()->with('error', 'No documents available to download.');
         }
 
-        $disk = $this->getStorageDisk();
-        $zipFileName = Str::slug($product->product_code ?: $product->product_name).'_Documents_'.date('Ymd').'.zip';
+        $zipFileName = sanitizeDownloadFilename(Str::slug($product->product_code ?: $product->product_name).'_Documents_'.date('Ymd').'.zip', 'documents.zip');
         $tempZipPath = tempnam(sys_get_temp_dir(), 'zip_');
 
         $zip = new ZipArchive;
@@ -444,11 +516,14 @@ class ProductDocumentController extends Controller
 
         $addedNames = [];
         foreach ($docs as $doc) {
-            $docDisk = $this->getStorageDisk($doc->file_path);
-            if (Storage::disk($docDisk)->exists($doc->file_path)) {
-                $content = Storage::disk($docDisk)->get($doc->file_path);
+            $safePath = normalizeSafeStoragePath($doc->file_path);
+            if ($safePath === null) {
+                continue;
+            }
+            $docDisk = $this->getStorageDisk($safePath);
+            if (Storage::disk($docDisk)->exists($safePath)) {
+                $content = Storage::disk($docDisk)->get($safePath);
 
-                // Group inside folders in the ZIP: Photos, COA, Specifications, MSDS, Other
                 $folder = match ($doc->document_type) {
                     ProductDocument::TYPE_PHOTO => 'Photos',
                     ProductDocument::TYPE_COA => 'COA',
@@ -457,12 +532,11 @@ class ProductDocumentController extends Controller
                     default => 'Other_Documents',
                 };
 
-                $filename = $doc->file_name;
+                $filename = sanitizeDownloadFilename($doc->file_name, 'document');
                 $zipEntryName = "{$folder}/{$filename}";
 
-                // Prevent duplicate filenames in same zip folder
                 $counter = 1;
-                while (in_array($zipEntryName, $addedNames)) {
+                while (in_array($zipEntryName, $addedNames, true)) {
                     $pi = pathinfo($filename);
                     $nameOnly = $pi['filename'];
                     $ext = ! empty($pi['extension']) ? '.'.$pi['extension'] : '';
@@ -477,30 +551,35 @@ class ProductDocumentController extends Controller
 
         $zip->close();
 
-        return response()->download($tempZipPath, $zipFileName)->deleteFileAfterSend(true);
+        return response()->download($tempZipPath, $zipFileName, [
+            'X-Content-Type-Options' => 'nosniff',
+        ])->deleteFileAfterSend(true);
     }
 
     /**
      * Delete document or photo
      */
-    public function destroy($productId, $docId)
+    public function destroy(Product $product, ProductDocument $productDocument)
     {
-        $product = Product::findOrFail($productId);
-        $doc = ProductDocument::where('product_id', $product->id)->findOrFail($docId);
+        Gate::authorize('manageDocuments', $product);
 
-        $disk = $this->getStorageDisk($doc->file_path);
-        $wasPrimary = $doc->is_primary;
-        $isPhoto = $doc->document_type === ProductDocument::TYPE_PHOTO;
+        if ((int) $productDocument->product_id !== (int) $product->id) {
+            abort(404);
+        }
+
+        $safePath = normalizeSafeStoragePath($productDocument->file_path);
+        $disk = $safePath !== null ? $this->getStorageDisk($safePath) : appStorageDisk();
+        $wasPrimary = $productDocument->is_primary;
+        $isPhoto = $productDocument->document_type === ProductDocument::TYPE_PHOTO;
 
         DB::beginTransaction();
         try {
-            if (Storage::disk($disk)->exists($doc->file_path)) {
-                Storage::disk($disk)->delete($doc->file_path);
+            if ($safePath !== null && Storage::disk($disk)->exists($safePath)) {
+                Storage::disk($disk)->delete($safePath);
             }
 
-            $doc->delete();
+            $productDocument->delete();
 
-            // If deleted photo was primary, elect another photo
             if ($wasPrimary && $isPhoto) {
                 $nextPhoto = ProductDocument::where('product_id', $product->id)
                     ->where('document_type', ProductDocument::TYPE_PHOTO)
@@ -536,20 +615,25 @@ class ProductDocumentController extends Controller
     /**
      * Create a public, time-limited share link for selected documents/photos
      */
-    public function createShare(Request $request, $productId)
+    public function createShare(Request $request, Product $product)
     {
-        $product = Product::findOrFail($productId);
+        Gate::authorize('manageDocuments', $product);
 
-        $request->validate([
+        $validated = $request->validate([
             'title' => 'nullable|string|max:255',
             'recipient_email' => 'nullable|email|max:255',
             'selected_document_ids' => 'nullable|array',
-            'selected_document_ids.*' => 'integer|exists:product_documents,id',
+            'selected_document_ids.*' => [
+                'integer',
+                Rule::exists('product_documents', 'id')
+                    ->where('tenant_id', $product->tenant_id)
+                    ->where('product_id', $product->id),
+            ],
             'expires_in' => 'required|string|in:24h,7d,30d,90d,never',
             'password' => 'nullable|string|min:4|max:50',
         ]);
 
-        $expiresAt = match ($request->input('expires_in')) {
+        $expiresAt = match ($validated['expires_in']) {
             '24h' => Carbon::now()->addDay(),
             '7d' => Carbon::now()->addDays(7),
             '30d' => Carbon::now()->addDays(30),
@@ -558,14 +642,15 @@ class ProductDocumentController extends Controller
         };
 
         $passwordHash = null;
-        if (! empty($request->input('password'))) {
-            $passwordHash = Hash::make($request->input('password'));
+        if (! empty($validated['password'])) {
+            $passwordHash = Hash::make($validated['password']);
         }
 
-        $selectedIds = $request->input('selected_document_ids');
+        $selectedIds = $validated['selected_document_ids'] ?? null;
         if (empty($selectedIds)) {
-            // Default to all documents and photos
             $selectedIds = ProductDocument::where('product_id', $product->id)->pluck('id')->toArray();
+        } else {
+            $selectedIds = array_values(array_map('intval', $selectedIds));
         }
 
         $token = Str::random(40);
@@ -574,8 +659,8 @@ class ProductDocumentController extends Controller
             'tenant_id' => $product->tenant_id,
             'product_id' => $product->id,
             'share_token' => $token,
-            'title' => $request->input('title') ?: "Product Documentation - {$product->product_code}",
-            'recipient_email' => $request->input('recipient_email'),
+            'title' => $validated['title'] ?: "Product Documentation - {$product->product_code}",
+            'recipient_email' => $validated['recipient_email'] ?? null,
             'selected_document_ids' => $selectedIds,
             'password_hash' => $passwordHash,
             'expires_at' => $expiresAt,
@@ -591,17 +676,30 @@ class ProductDocumentController extends Controller
             'share_token' => $token,
             'expires_at' => $expiresAt ? $expiresAt->format('d M Y, h:i A') : 'Never',
             'has_password' => ! empty($passwordHash),
-            'share' => $share,
+            'share' => [
+                'id' => $share->id,
+                'title' => $share->title,
+                'share_url' => $shareUrl,
+                'share_token' => $share->share_token,
+                'has_password' => $share->has_password,
+                'is_expired' => $share->is_expired,
+                'expires_at' => $share->expires_at?->toIso8601String(),
+                'views_count' => $share->views_count,
+            ],
         ]);
     }
 
     /**
      * Revoke / delete a share link
      */
-    public function deleteShare(Request $request, $productId, $shareId)
+    public function deleteShare(Product $product, ProductDocumentShare $share)
     {
-        $product = Product::findOrFail($productId);
-        $share = ProductDocumentShare::where('product_id', $product->id)->findOrFail($shareId);
+        Gate::authorize('manageDocuments', $product);
+
+        if ((int) $share->product_id !== (int) $product->id) {
+            abort(404);
+        }
+
         $share->delete();
 
         return response()->json([
@@ -617,7 +715,7 @@ class ProductDocumentController extends Controller
     /**
      * View shared product documentation portal
      */
-    public function viewShared(Request $request, $shareToken)
+    public function viewShared(Request $request, string $shareToken)
     {
         $share = ProductDocumentShare::withoutGlobalScope(TenantScope::class)
             ->where('share_token', $shareToken)
@@ -625,12 +723,11 @@ class ProductDocumentController extends Controller
 
         return TenantManager::runAsTenant($share->tenant_id, function () use ($request, $share) {
             $share->load(['product.category', 'product.documents']);
-            // 1. Check expiration
+
             if ($share->is_expired) {
                 return view('products.share_expired', compact('share'));
             }
 
-            // 2. Check password protection
             if ($share->has_password) {
                 $sessionKey = "doc_share_verified_{$share->id}";
                 if (! $request->session()->get($sessionKey)) {
@@ -638,11 +735,9 @@ class ProductDocumentController extends Controller
                 }
             }
 
-            // 3. Track view count
             $share->increment('views_count');
             $share->update(['last_accessed_at' => Carbon::now()]);
 
-            // 4. Retrieve shared documents
             $allDocs = $share->getDocuments();
             $photos = $allDocs->where('document_type', ProductDocument::TYPE_PHOTO)->sortBy('sort_order')->values();
             $documents = $allDocs->where('document_type', '!=', ProductDocument::TYPE_PHOTO)
@@ -658,12 +753,18 @@ class ProductDocumentController extends Controller
     /**
      * Verify password for protected share
      */
-    public function verifySharePassword(Request $request, $shareToken)
+    public function verifySharePassword(Request $request, string $shareToken)
     {
-        $share = ProductDocumentShare::withoutGlobalScope(TenantScope::class)->where('share_token', $shareToken)->firstOrFail();
+        $share = ProductDocumentShare::withoutGlobalScope(TenantScope::class)
+            ->where('share_token', $shareToken)
+            ->firstOrFail();
+
+        if ($share->is_expired) {
+            return redirect()->route('products.documents.shared', $shareToken);
+        }
 
         $request->validate([
-            'password' => 'required|string',
+            'password' => 'required|string|max:100',
         ]);
 
         if ($share->verifyPassword($request->input('password'))) {
@@ -673,84 +774,80 @@ class ProductDocumentController extends Controller
             return redirect()->route('products.documents.shared', $shareToken);
         }
 
-        return back()->with('error', 'Incorrect password / access PIN. Please try again.');
+        return back()->with('error', 'Invalid credentials. Please check and try again.');
+    }
+
+    /**
+     * Resolve and authorize a shared document inside the share's tenant context.
+     */
+    private function resolveAuthorizedSharedDocument(ProductDocumentShare $share, string $productDocumentPublicId): ProductDocument
+    {
+        if ($share->is_expired) {
+            abort(410, 'This share link has expired.');
+        }
+
+        if ($share->has_password && ! request()->session()->get("doc_share_verified_{$share->id}")) {
+            abort(403, 'Authentication required.');
+        }
+
+        if (! preg_match('/^[a-f0-9]{32}$/', $productDocumentPublicId)) {
+            abort(404);
+        }
+
+        $doc = ProductDocument::where('product_id', $share->product_id)
+            ->where('public_id', $productDocumentPublicId)
+            ->firstOrFail();
+
+        if (! empty($share->selected_document_ids) && is_array($share->selected_document_ids)) {
+            $allowedIds = array_map('intval', $share->selected_document_ids);
+            if (! in_array((int) $doc->id, $allowedIds, true)) {
+                abort(403, 'Document not included in this share.');
+            }
+        }
+
+        return $doc;
     }
 
     /**
      * Public download of single document from share
      */
-    public function downloadSharedDocument($shareToken, $docId)
+    public function downloadSharedDocument(string $shareToken, string $productDocument)
     {
-        $share = ProductDocumentShare::withoutGlobalScope(TenantScope::class)->where('share_token', $shareToken)->firstOrFail();
+        $share = ProductDocumentShare::withoutGlobalScope(TenantScope::class)
+            ->where('share_token', $shareToken)
+            ->firstOrFail();
 
-        return TenantManager::runAsTenant($share->tenant_id, function () use ($share, $docId) {
-            if ($share->is_expired) {
-                abort(410, 'This share link has expired.');
-            }
+        return TenantManager::runAsTenant($share->tenant_id, function () use ($share, $productDocument) {
+            $doc = $this->resolveAuthorizedSharedDocument($share, $productDocument);
 
-            if ($share->has_password && ! request()->session()->get("doc_share_verified_{$share->id}")) {
-                abort(403, 'Password required.');
-            }
-
-            if (! empty($share->selected_document_ids) && ! in_array((int) $docId, $share->selected_document_ids)) {
-                abort(403, 'Document not included in this share.');
-            }
-
-            $doc = ProductDocument::where('product_id', $share->product_id)->findOrFail($docId);
-            $disk = $this->getStorageDisk($doc->file_path);
-
-            if (! Storage::disk($disk)->exists($doc->file_path)) {
-                abort(404, 'File not found on storage.');
-            }
-
-            return Storage::disk($disk)->download($doc->file_path, $doc->file_name);
+            return $this->downloadAttachmentResponse($doc);
         });
     }
 
     /**
      * Public preview of single document from share
      */
-    public function previewSharedDocument($shareToken, $docId)
+    public function previewSharedDocument(string $shareToken, string $productDocument)
     {
-        $share = ProductDocumentShare::withoutGlobalScope(TenantScope::class)->where('share_token', $shareToken)->firstOrFail();
+        $share = ProductDocumentShare::withoutGlobalScope(TenantScope::class)
+            ->where('share_token', $shareToken)
+            ->firstOrFail();
 
-        return TenantManager::runAsTenant($share->tenant_id, function () use ($share, $docId) {
-            if ($share->is_expired) {
-                abort(410, 'This share link has expired.');
-            }
+        return TenantManager::runAsTenant($share->tenant_id, function () use ($share, $productDocument) {
+            $doc = $this->resolveAuthorizedSharedDocument($share, $productDocument);
 
-            if ($share->has_password && ! request()->session()->get("doc_share_verified_{$share->id}")) {
-                abort(403, 'Password required.');
-            }
-
-            if (! empty($share->selected_document_ids) && ! in_array((int) $docId, $share->selected_document_ids)) {
-                abort(403, 'Document not included in this share.');
-            }
-
-            $doc = ProductDocument::where('product_id', $share->product_id)->findOrFail($docId);
-            $disk = $this->getStorageDisk($doc->file_path);
-
-            if (! Storage::disk($disk)->exists($doc->file_path)) {
-                abort(404, 'File not found on storage.');
-            }
-
-            $mimeType = $doc->mime_type ?: Storage::disk($disk)->mimeType($doc->file_path) ?: 'application/octet-stream';
-            $fileContent = Storage::disk($disk)->get($doc->file_path);
-
-            return Response::make($fileContent, 200, [
-                'Content-Type' => $mimeType,
-                'Content-Disposition' => 'inline; filename="'.addslashes($doc->file_name).'"',
-                'Cache-Control' => 'private, max-age=86400',
-            ]);
+            return $this->streamInlineResponse($doc);
         });
     }
 
     /**
      * Public ZIP download of all shared documents
      */
-    public function downloadSharedZip($shareToken)
+    public function downloadSharedZip(string $shareToken)
     {
-        $share = ProductDocumentShare::withoutGlobalScope(TenantScope::class)->where('share_token', $shareToken)->firstOrFail();
+        $share = ProductDocumentShare::withoutGlobalScope(TenantScope::class)
+            ->where('share_token', $shareToken)
+            ->firstOrFail();
 
         return TenantManager::runAsTenant($share->tenant_id, function () use ($share) {
             $share->load('product');
@@ -759,7 +856,7 @@ class ProductDocumentController extends Controller
             }
 
             if ($share->has_password && ! request()->session()->get("doc_share_verified_{$share->id}")) {
-                abort(403, 'Password required.');
+                abort(403, 'Authentication required.');
             }
 
             $product = $share->product;
@@ -769,7 +866,7 @@ class ProductDocumentController extends Controller
                 abort(404, 'No documents available to download.');
             }
 
-            $zipFileName = Str::slug($product->product_code ?: $product->product_name).'_Documentation.zip';
+            $zipFileName = sanitizeDownloadFilename(Str::slug($product->product_code ?: $product->product_name).'_Documentation.zip', 'documentation.zip');
             $tempZipPath = tempnam(sys_get_temp_dir(), 'shared_zip_');
 
             $zip = new ZipArchive;
@@ -779,9 +876,13 @@ class ProductDocumentController extends Controller
 
             $addedNames = [];
             foreach ($docs as $doc) {
-                $docDisk = $this->getStorageDisk($doc->file_path);
-                if (Storage::disk($docDisk)->exists($doc->file_path)) {
-                    $content = Storage::disk($docDisk)->get($doc->file_path);
+                $safePath = normalizeSafeStoragePath($doc->file_path);
+                if ($safePath === null) {
+                    continue;
+                }
+                $docDisk = $this->getStorageDisk($safePath);
+                if (Storage::disk($docDisk)->exists($safePath)) {
+                    $content = Storage::disk($docDisk)->get($safePath);
 
                     $folder = match ($doc->document_type) {
                         ProductDocument::TYPE_PHOTO => 'Photos',
@@ -791,11 +892,11 @@ class ProductDocumentController extends Controller
                         default => 'Other_Documents',
                     };
 
-                    $filename = $doc->file_name;
+                    $filename = sanitizeDownloadFilename($doc->file_name, 'document');
                     $zipEntryName = "{$folder}/{$filename}";
 
                     $counter = 1;
-                    while (in_array($zipEntryName, $addedNames)) {
+                    while (in_array($zipEntryName, $addedNames, true)) {
                         $pi = pathinfo($filename);
                         $nameOnly = $pi['filename'];
                         $ext = ! empty($pi['extension']) ? '.'.$pi['extension'] : '';
@@ -810,7 +911,9 @@ class ProductDocumentController extends Controller
 
             $zip->close();
 
-            return response()->download($tempZipPath, $zipFileName)->deleteFileAfterSend(true);
+            return response()->download($tempZipPath, $zipFileName, [
+                'X-Content-Type-Options' => 'nosniff',
+            ])->deleteFileAfterSend(true);
         });
     }
 }

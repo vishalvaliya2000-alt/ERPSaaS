@@ -6,33 +6,41 @@ use App\Models\CreditDebitNote;
 use App\Models\CreditDebitNoteItem;
 use App\Models\Customer;
 use App\Models\Invoice;
+use App\Models\Product;
 use App\Services\TenantManager;
+use Illuminate\Foundation\Auth\Access\AuthorizesRequests;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\Rule;
 
 class CreditDebitNoteController extends Controller
 {
+    use AuthorizesRequests;
+
     /**
      * Display a listing of Credit and Debit Notes with filters and KPIs
      */
     public function index(Request $request)
     {
+        $this->authorize('viewAny', CreditDebitNote::class);
+
         $tenantId = TenantManager::getTenantId();
         if (! $tenantId) {
             abort(403, 'Unauthorized: No active tenant context.');
         }
-        $search = $request->query('q', '');
+
+        $search = trim((string) $request->query('q', ''));
         $type = $request->query('type', 'ALL');
         $status = $request->query('status', 'ALL');
-        $customerId = $request->query('customer_id');
+        $customerFilter = trim((string) ($request->query('customer') ?? $request->query('customer_id') ?? ''));
 
         $query = CreditDebitNote::with(['customer', 'invoice', 'items'])
             ->where('tenant_id', $tenantId)
             ->orderByDesc('note_date')
             ->orderByDesc('id');
 
-        if (! empty($search)) {
+        if ($search !== '') {
             $query->where(function ($q) use ($search) {
                 $q->where('note_number', 'like', "%{$search}%")
                     ->orWhere('original_invoice_number', 'like', "%{$search}%")
@@ -52,9 +60,17 @@ class CreditDebitNoteController extends Controller
             $query->where('status', $status);
         }
 
-        $notes = $query->paginate(25)->withQueryString();
+        $resolvedCustomerId = null;
+        if ($customerFilter !== '') {
+            $resolved = $this->resolveTenantRecordId(Customer::class, $customerFilter, $tenantId);
+            if ($resolved !== null) {
+                $resolvedCustomerId = (int) $resolved;
+                $query->where('customer_id', $resolvedCustomerId);
+            }
+        }
 
-        // Calculate KPI summaries
+        $notes = $query->paginate(15)->withQueryString();
+
         $allActiveNotes = CreditDebitNote::where('tenant_id', $tenantId)
             ->where('status', '!=', CreditDebitNote::STATUS_CANCELLED)
             ->get();
@@ -71,7 +87,7 @@ class CreditDebitNoteController extends Controller
 
         $customers = Customer::where('tenant_id', $tenantId)
             ->orderBy('company_name')
-            ->get(['id', 'company_name', 'customer_code', 'gst_number', 'state']);
+            ->get(['id', 'public_id', 'company_name', 'customer_code', 'gst_number', 'state']);
 
         $invoices = Invoice::where('tenant_id', $tenantId)
             ->with(['customer', 'items', 'creditDebitNotes'])
@@ -79,7 +95,6 @@ class CreditDebitNoteController extends Controller
             ->limit(100)
             ->get();
 
-        // Auto-suggest next sequential numbers
         $year = date('Y');
         $lastCredit = CreditDebitNote::where('tenant_id', $tenantId)
             ->whereIn('note_type', [CreditDebitNote::TYPE_CREDIT, 'CREDIT'])
@@ -93,53 +108,59 @@ class CreditDebitNoteController extends Controller
             ->count();
         $nextDebitNumber = sprintf('DN-%s-%04d', $year, $lastDebit + 1);
 
-        return view('credit_debit_notes.index', compact(
-            'notes',
-            'search',
-            'type',
-            'status',
-            'customerId',
-            'totalCreditAmount',
-            'totalDebitAmount',
-            'netAdjustment',
-            'customers',
-            'invoices',
-            'nextCreditNumber',
-            'nextDebitNumber'
-        ));
+        return view('credit_debit_notes.index', [
+            'notes' => $notes,
+            'search' => $search,
+            'type' => $type,
+            'status' => $status,
+            'customerId' => $customerFilter,
+            'resolvedCustomerId' => $resolvedCustomerId,
+            'totalCreditAmount' => $totalCreditAmount,
+            'totalDebitAmount' => $totalDebitAmount,
+            'netAdjustment' => $netAdjustment,
+            'customers' => $customers,
+            'invoices' => $invoices,
+            'nextCreditNumber' => $nextCreditNumber,
+            'nextDebitNumber' => $nextDebitNumber,
+        ]);
     }
 
     /**
      * API endpoint to retrieve invoice details and line items for prefilling
      */
-    public function apiGetInvoice($invoiceId)
+    public function apiGetInvoice(Invoice $invoice)
     {
-        $tenantId = TenantManager::getTenantId();
-        if (! $tenantId) {
-            abort(403, 'Unauthorized: No active tenant context.');
-        }
-        $invoice = Invoice::with(['customer', 'items.product'])
-            ->where('tenant_id', $tenantId)
-            ->findOrFail($invoiceId);
+        $this->authorize('viewAny', CreditDebitNote::class);
+        $this->authorize('view', $invoice);
 
-        $items = $invoice->items->map(function ($it) {
+        $invoice->load(['customer', 'items.product']);
+
+        $invoiceGstRate = (float) $invoice->subtotal > 0
+            ? round(((float) $invoice->gst_amount / (float) $invoice->subtotal) * 100, 2)
+            : 5.00;
+
+        $items = $invoice->items->map(function ($it) use ($invoiceGstRate) {
+            $taxRate = ($it->product && $it->product->tax_rate_percent !== null)
+                ? (float) $it->product->tax_rate_percent
+                : $invoiceGstRate;
+
             return [
                 'id' => $it->id,
-                'product_id' => $it->product_id,
+                'product_public_id' => $it->product?->public_id,
                 'description' => $it->product?->product_name ?? 'Line Item',
                 'hsn_code' => $it->product?->hsn_code ?? '07129020',
                 'quantity' => (float) $it->quantity,
                 'uom' => $it->product?->uom ?? 'KGS',
                 'rate' => (float) $it->rate,
                 'amount' => (float) $it->amount,
-                'tax_rate_percent' => (float) ($it->product?->tax_rate_percent ?? 5.00),
+                'tax_rate_percent' => $taxRate,
             ];
         });
 
         return response()->json([
             'success' => true,
             'invoice' => [
-                'id' => $invoice->id,
+                'public_id' => $invoice->public_id,
                 'invoice_number' => $invoice->invoice_number,
                 'invoice_date' => $invoice->invoice_date ? $invoice->invoice_date->format('Y-m-d') : '',
                 'total_amount' => (float) $invoice->total_amount,
@@ -148,7 +169,7 @@ class CreditDebitNoteController extends Controller
                 'adjusted_balance_due' => (float) $invoice->adjusted_balance_due,
                 'total_credited_amount' => (float) $invoice->total_credited_amount,
                 'total_debited_amount' => (float) $invoice->total_debited_amount,
-                'customer_id' => $invoice->customer_id,
+                'customer_public_id' => $invoice->customer?->public_id,
                 'customer_name' => $invoice->customer?->company_name ?? 'Unknown',
                 'customer_gst' => $invoice->customer?->gst_number ?? '',
                 'customer_state' => $invoice->customer?->state ?? '',
@@ -162,18 +183,22 @@ class CreditDebitNoteController extends Controller
      */
     public function store(Request $request)
     {
+        $this->authorize('create', CreditDebitNote::class);
+
         $tenantId = TenantManager::getTenantId();
         $tenant = TenantManager::getTenant();
         if (! $tenantId || ! $tenant) {
             abort(403, 'Unauthorized: No active tenant context.');
         }
 
+        $this->normalizeNoteInputIdentifiers($request, $tenantId);
+
         $validated = $request->validate([
             'note_type' => 'required|in:CREDIT_NOTE,DEBIT_NOTE,CREDIT,DEBIT',
-            'note_number' => 'required|string|max:50',
+            'note_number' => ['required', 'string', 'max:50', Rule::unique('credit_debit_notes', 'note_number')->where('tenant_id', $tenantId)],
             'note_date' => 'required|date',
-            'customer_id' => 'required|exists:customers,id',
-            'invoice_id' => 'nullable|exists:invoices,id',
+            'customer_id' => ['required', Rule::exists('customers', 'id')->where('tenant_id', $tenantId)],
+            'invoice_id' => ['nullable', Rule::exists('invoices', 'id')->where('tenant_id', $tenantId)],
             'original_invoice_number' => 'nullable|string|max:50',
             'reason' => 'required|string|max:150',
             'notes' => 'nullable|string',
@@ -183,16 +208,15 @@ class CreditDebitNoteController extends Controller
             'items.*.quantity' => 'required|numeric|min:0',
             'items.*.uom' => 'nullable|string|max:20',
             'items.*.rate' => 'required|numeric|min:0',
-            'items.*.tax_rate_percent' => 'nullable|numeric|min:0',
-            'items.*.product_id' => 'nullable|exists:products,id',
-            'items.*.invoice_item_id' => 'nullable|exists:invoice_items,id',
+            'items.*.tax_rate_percent' => 'nullable|numeric|min:0|max:100',
+            'items.*.product_id' => ['nullable', Rule::exists('products', 'id')->where('tenant_id', $tenantId)],
+            'items.*.invoice_item_id' => ['nullable', Rule::exists('invoice_items', 'id')->where('tenant_id', $tenantId)],
         ]);
 
-        $customer = Customer::findOrFail($validated['customer_id']);
+        $customer = Customer::where('tenant_id', $tenantId)->findOrFail($validated['customer_id']);
         $invoiceId = $validated['invoice_id'] ?? null;
         $originalInvNumber = $validated['original_invoice_number'] ?? null;
 
-        // Check if interstate trade
         $isInterstate = false;
         if (! empty($customer->gst_number) && ! empty($tenant?->tax_id_number)) {
             $custCode = substr(trim($customer->gst_number), 0, 2);
@@ -204,7 +228,6 @@ class CreditDebitNoteController extends Controller
 
         DB::beginTransaction();
         try {
-            // Strict consistent lock hierarchy: INVOICE first, CUSTOMER second
             $invoiceLocked = null;
             if (! empty($invoiceId)) {
                 $invoiceLocked = Invoice::where('id', $invoiceId)
@@ -219,7 +242,6 @@ class CreditDebitNoteController extends Controller
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            // Compute Subtotal and Taxes
             $subtotal = 0.00;
             $taxAmount = 0.00;
             $preparedItems = [];
@@ -229,7 +251,9 @@ class CreditDebitNoteController extends Controller
                 $rate = (float) ($item['rate'] ?? 0);
                 $itemSubtotal = round($qty * $rate, 2);
 
-                $taxRate = isset($item['tax_rate_percent']) ? (float) $item['tax_rate_percent'] : 5.00;
+                $taxRate = array_key_exists('tax_rate_percent', $item) && $item['tax_rate_percent'] !== null && $item['tax_rate_percent'] !== ''
+                    ? (float) $item['tax_rate_percent']
+                    : 5.00;
                 $itemTax = round($itemSubtotal * ($taxRate / 100), 2);
                 $itemTotal = round($itemSubtotal + $itemTax, 2);
 
@@ -254,9 +278,8 @@ class CreditDebitNoteController extends Controller
 
             $totalAmount = round($subtotal + $taxAmount, 2);
 
-            $isCredit = in_array($validated['note_type'], [CreditDebitNote::TYPE_CREDIT, 'CREDIT']);
+            $isCredit = in_array($validated['note_type'], [CreditDebitNote::TYPE_CREDIT, 'CREDIT'], true);
             if ($isCredit && $invoiceLocked) {
-                // RULE D-1: Credit note cannot exceed unpaid adjusted balance due on the invoice
                 $maxAllowableCredit = (float) $invoiceLocked->adjusted_balance_due;
                 if ($maxAllowableCredit <= 0.00) {
                     DB::rollBack();
@@ -279,7 +302,6 @@ class CreditDebitNoteController extends Controller
                 }
             }
 
-            // Interstate tax breakdown
             if ($isInterstate) {
                 $igstAmount = $taxAmount;
                 $cgstAmount = 0.00;
@@ -316,7 +338,6 @@ class CreditDebitNoteController extends Controller
                 CreditDebitNoteItem::create($pItem);
             }
 
-            // Always reconcile customer outstanding under lock
             $custLocked->recalculateOutstandingAmount();
 
             DB::commit();
@@ -325,17 +346,17 @@ class CreditDebitNoteController extends Controller
                 return response()->json([
                     'success' => true,
                     'message' => "{$note->type_label} {$note->note_number} generated successfully.",
-                    'note' => $note,
+                    'note_public_id' => $note->public_id,
+                    'redirect_url' => route('credit-debit-notes.show', $note),
                 ]);
             }
 
-            return redirect()->route('credit-debit-notes.show', $note->id)
+            return redirect()->route('credit-debit-notes.show', $note)
                 ->with('success', "✓ {$note->type_label} '{$note->note_number}' created successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
             Log::error('Failed to create Credit/Debit Note: '.$e->getMessage(), [
                 'trace' => $e->getTraceAsString(),
-                'request' => $request->all(),
             ]);
 
             if ($request->wantsJson() || $request->ajax()) {
@@ -352,17 +373,16 @@ class CreditDebitNoteController extends Controller
     /**
      * Display note details
      */
-    public function show($id)
+    public function show(CreditDebitNote $creditDebitNote)
     {
-        $tenantId = TenantManager::getTenantId();
+        $this->authorize('view', $creditDebitNote);
+
         $tenant = TenantManager::getTenant();
-        if (! $tenantId || ! $tenant) {
+        if (! $tenant) {
             abort(403, 'Unauthorized: No active tenant context.');
         }
 
-        $note = CreditDebitNote::with(['customer', 'invoice', 'items.product', 'createdByUser'])
-            ->where('tenant_id', $tenantId)
-            ->findOrFail($id);
+        $note = $creditDebitNote->load(['customer', 'invoice', 'items.product', 'createdByUser']);
 
         return view('credit_debit_notes.show', compact('note', 'tenant'));
     }
@@ -370,17 +390,16 @@ class CreditDebitNoteController extends Controller
     /**
      * Printable Voucher View
      */
-    public function print($id)
+    public function print(CreditDebitNote $creditDebitNote)
     {
-        $tenantId = TenantManager::getTenantId();
+        $this->authorize('view', $creditDebitNote);
+
         $tenant = TenantManager::getTenant();
-        if (! $tenantId || ! $tenant) {
+        if (! $tenant) {
             abort(403, 'Unauthorized: No active tenant context.');
         }
 
-        $note = CreditDebitNote::with(['customer', 'invoice', 'items.product', 'createdByUser'])
-            ->where('tenant_id', $tenantId)
-            ->findOrFail($id);
+        $note = $creditDebitNote->load(['customer', 'invoice', 'items.product', 'createdByUser']);
 
         return view('credit_debit_notes.print', compact('note', 'tenant'));
     }
@@ -388,8 +407,10 @@ class CreditDebitNoteController extends Controller
     /**
      * Cancel an issued Credit or Debit Note safely
      */
-    public function cancel(Request $request, $id)
+    public function cancel(CreditDebitNote $creditDebitNote)
     {
+        $this->authorize('cancel', $creditDebitNote);
+
         $tenantId = TenantManager::getTenantId();
         if (! $tenantId) {
             abort(403, 'Unauthorized: No active tenant context.');
@@ -397,7 +418,7 @@ class CreditDebitNoteController extends Controller
 
         DB::beginTransaction();
         try {
-            $note = CreditDebitNote::where('tenant_id', $tenantId)->lockForUpdate()->findOrFail($id);
+            $note = CreditDebitNote::where('tenant_id', $tenantId)->lockForUpdate()->findOrFail($creditDebitNote->id);
 
             if ($note->status === CreditDebitNote::STATUS_CANCELLED) {
                 DB::rollBack();
@@ -405,13 +426,11 @@ class CreditDebitNoteController extends Controller
                 return back()->with('info', "Note '{$note->note_number}' is already cancelled.");
             }
 
-            // Lock linked invoice under consistent lock hierarchy: Invoice first, Customer second
             $inv = null;
             if ($note->invoice_id) {
-                $inv = Invoice::where('id', $note->invoice_id)->lockForUpdate()->first();
+                $inv = Invoice::where('tenant_id', $tenantId)->where('id', $note->invoice_id)->lockForUpdate()->first();
             }
 
-            // If cancelling a debit note, verify that recorded payments don't exceed resulting invoice total
             if ($note->is_debit_note && $inv) {
                 $hypotheticalTotal = (float) $inv->total_amount + ((float) $inv->total_debited_amount - (float) $note->total_amount) - (float) $inv->total_credited_amount;
                 if ((float) $inv->amount_received > round($hypotheticalTotal, 2)) {
@@ -426,9 +445,8 @@ class CreditDebitNoteController extends Controller
                 'notes' => ($note->notes ? $note->notes."\n" : '').'Cancelled on '.date('Y-m-d H:i').' by user #'.auth()->id(),
             ]);
 
-            // Reconcile customer balances
             if ($note->customer_id) {
-                $cust = Customer::where('id', $note->customer_id)->lockForUpdate()->first();
+                $cust = Customer::where('tenant_id', $tenantId)->where('id', $note->customer_id)->lockForUpdate()->first();
                 if ($cust) {
                     $cust->recalculateOutstandingAmount();
                 }
@@ -439,9 +457,52 @@ class CreditDebitNoteController extends Controller
             return back()->with('success', "✓ {$note->type_label} '{$note->note_number}' has been cancelled.");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to cancel note #{$id}: ".$e->getMessage());
+            Log::error("Failed to cancel note #{$creditDebitNote->id}: ".$e->getMessage());
 
             return back()->with('error', 'Failed to cancel note: '.$e->getMessage());
         }
+    }
+
+    private function normalizeNoteInputIdentifiers(Request $request, int $tenantId): void
+    {
+        $updates = [];
+
+        if ($request->has('customer_id')) {
+            $updates['customer_id'] = $this->resolveTenantRecordId(Customer::class, $request->input('customer_id'), $tenantId);
+        }
+        if ($request->has('invoice_id')) {
+            $updates['invoice_id'] = $this->resolveTenantRecordId(Invoice::class, $request->input('invoice_id'), $tenantId);
+        }
+        if (is_array($request->input('items'))) {
+            $items = $request->input('items');
+            foreach ($items as $idx => $item) {
+                if (is_array($item) && array_key_exists('product_id', $item)) {
+                    $items[$idx]['product_id'] = $this->resolveTenantRecordId(Product::class, $item['product_id'], $tenantId);
+                }
+            }
+            $updates['items'] = $items;
+        }
+
+        if (! empty($updates)) {
+            $request->merge($updates);
+        }
+    }
+
+    private function resolveTenantRecordId(string $modelClass, mixed $identifier, int $tenantId): mixed
+    {
+        if ($identifier === null || $identifier === '') {
+            return null;
+        }
+
+        $raw = trim((string) $identifier);
+        if (preg_match('/^[a-f0-9]{32}$/', $raw)) {
+            $resolvedId = $modelClass::where('tenant_id', $tenantId)
+                ->where('public_id', $raw)
+                ->value('id');
+
+            return $resolvedId !== null ? (int) $resolvedId : -1;
+        }
+
+        return $identifier;
     }
 }

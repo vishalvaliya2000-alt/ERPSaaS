@@ -21,10 +21,10 @@
             <span class="text-neutral-500">• {{ $note->note_number }}</span>
         </div>
         <div class="flex items-center gap-2">
-            <button onclick="window.print()" class="px-5 py-2 bg-neutral-900 text-white font-bold text-xs rounded-xl hover:bg-black cursor-pointer shadow-sm">
+            <button type="button" onclick="window.print()" class="px-5 py-2 bg-neutral-900 text-white font-bold text-xs rounded-xl hover:bg-black cursor-pointer shadow-sm">
                 🖨️ Print Voucher
             </button>
-            <button onclick="window.close()" class="px-4 py-2 bg-white text-neutral-700 font-bold text-xs rounded-xl border border-neutral-300 hover:bg-neutral-50 cursor-pointer">
+            <button type="button" onclick="window.close()" class="px-4 py-2 bg-white text-neutral-700 font-bold text-xs rounded-xl border border-neutral-300 hover:bg-neutral-50 cursor-pointer">
                 Close
             </button>
         </div>
@@ -68,22 +68,20 @@
 
         <!-- 2-Column Party & Invoice Details -->
         <div class="grid grid-cols-2 gap-4 border-b border-neutral-300 pb-4">
-            <!-- Customer (Bill To) -->
             <div class="space-y-1 border-r border-neutral-200 pr-4">
                 <span class="font-black text-[10px] text-neutral-400 uppercase tracking-wider block">Details of Receiver (Billed To):</span>
                 <div class="font-bold text-sm text-neutral-900">{{ $note->customer?->company_name }}</div>
                 <p class="text-neutral-600 leading-relaxed text-[11px]">
-                    {{ $note->customer?->billing_address ?? ($note->customer?->city . ', ' . $note->customer?->state) }}
+                    {{ $note->customer?->address_line ?? ($note->customer?->city . ', ' . $note->customer?->state) }}
                 </p>
                 <div class="font-mono text-[11px] pt-1 text-neutral-700 space-y-0.5">
                     @if($note->customer?->gst_number)
-                    <div>GSTIN / UIN: <b>{{ $note->customer?->gst_number }}</b></div>
+                    <div>GSTIN / UIN: <b>{{ $note->customer->gst_number }}</b></div>
                     @endif
                     <div>State & Code: <b>{{ $note->customer?->state ?? 'Standard' }}</b></div>
                 </div>
             </div>
 
-            <!-- Original Invoice Reference -->
             <div class="space-y-1 pl-2">
                 <span class="font-black text-[10px] text-neutral-400 uppercase tracking-wider block">Reference & Purpose:</span>
                 <div class="font-mono text-[11px] space-y-1 text-neutral-800">
@@ -100,7 +98,7 @@
             </div>
         </div>
 
-        <!-- Line Items Table -->
+        <!-- Print-Safe Line Items Grid -->
         <table class="w-full text-left border-collapse border border-neutral-300 text-[11px]">
             <thead>
                 <tr class="bg-neutral-100 font-bold border-b border-neutral-300 text-neutral-800">
@@ -123,7 +121,7 @@
                     <td class="p-2 border-r border-neutral-300 text-right font-mono">{{ number_format($it->quantity, 2) }} {{ $it->uom }}</td>
                     <td class="p-2 border-r border-neutral-300 text-right font-mono">{{ number_format($it->rate, 2) }}</td>
                     <td class="p-2 border-r border-neutral-300 text-right font-mono">{{ number_format($it->subtotal, 2) }}</td>
-                    <td class="p-2 border-r border-neutral-300 text-center font-mono">{{ number_format($it->tax_rate_percent, 0) }}%</td>
+                    <td class="p-2 border-r border-neutral-300 text-center font-mono">{{ rtrim(rtrim(number_format($it->tax_rate_percent, 2), '0'), '.') }}%</td>
                     <td class="p-2 text-right font-mono font-bold">{{ number_format($it->total_amount, 2) }}</td>
                 </tr>
                 @endforeach
@@ -140,7 +138,6 @@
 
         <!-- Tax Breakdown & Grand Total -->
         <div class="flex justify-between items-start pt-2">
-            <!-- Left Notes -->
             <div class="max-w-md space-y-2 text-[10px] text-neutral-600">
                 @if($note->notes)
                 <div class="p-2 bg-neutral-50 border border-neutral-200 rounded">
@@ -152,7 +149,6 @@
                 </p>
             </div>
 
-            <!-- Right Tax Summary -->
             <div class="w-64 border border-neutral-300 rounded p-3 space-y-1.5 font-mono text-[11px] bg-neutral-50">
                 <div class="flex justify-between">
                     <span>Taxable Amount:</span>
@@ -186,7 +182,7 @@
         <div class="flex justify-between items-end pt-12 border-t border-neutral-200 text-xs">
             <div class="text-[10px] text-neutral-500 space-y-0.5">
                 <div>Generated through ERPSaaS Platform</div>
-                <div>Status: {{ $note->status }} • Voucher ID: #{{ $note->id }}</div>
+                <div>Status: {{ $note->status }} • Ref: {{ $note->public_id }}</div>
             </div>
 
             <div class="text-right space-y-12">

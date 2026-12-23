@@ -4,13 +4,13 @@
 
 @section('content')
 <div class="space-y-6 pb-12" x-data="invoicesPageApp()">
-    <!-- Header -->
+    <!-- 1. Header -->
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-4 sm:p-6 lg:p-7 rounded-2xl sm:rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
         <div>
             <div class="flex items-center gap-2 mb-1">
                 <span class="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-[#F5F6F8] text-neutral-600 border border-neutral-200/80 font-mono uppercase tracking-wider">Accounting</span>
                 <span class="text-xs text-neutral-300">·</span>
-                <span class="text-xs text-neutral-500 font-medium">{{ count($invoices) }} Invoices Issued</span>
+                <span class="text-xs text-neutral-500 font-medium">{{ $allInvoicesCount }} Invoices Issued</span>
             </div>
             <div class="flex items-center gap-3">
                 <div class="w-11 h-11 rounded-2xl bg-[#091315] text-[#D7FF53] flex items-center justify-center font-black text-base shrink-0 shadow-xs border border-neutral-800 font-display">
@@ -19,27 +19,33 @@
                 <div>
                     <h2 class="text-2xl font-black text-neutral-900 tracking-tight font-display">Invoices & AR Ledger</h2>
                     <p class="text-xs text-neutral-500 mt-0.5">
-                        Tax invoices linked to POs and Shipment LRs, item-level shipment splitting across multiple POs, and freight reconciliation.
+                        Tax invoices linked to POs and Shipment LRs, multi-PO shipment splitting, freight & other charges reconciliation.
                     </p>
                 </div>
             </div>
         </div>
 
         <div class="flex items-center gap-2.5 flex-wrap">
-            <button
-                @click="openNewInvoiceModal()"
-                class="flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] border border-[#c8f043] shadow-2xs transition-all cursor-pointer active:scale-95"
-            >
-                <span>+</span>
-                <span>Generate Invoice</span>
-            </button>
-            <button
-                @click="isNewReceiptOpen = true"
-                class="flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs font-bold text-white bg-[#091315] hover:bg-black shadow-2xs transition-all cursor-pointer active:scale-95"
-            >
-                <span>💳</span>
-                <span>Payment Receipt</span>
-            </button>
+            @can('create', \App\Models\Invoice::class)
+                <button
+                    type="button"
+                    @click="openNewInvoiceModal()"
+                    class="flex items-center gap-1.5 px-5 py-2.5 rounded-full text-xs font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] border border-[#c8f043] shadow-2xs transition-all cursor-pointer active:scale-95"
+                >
+                    <span>+</span>
+                    <span>Generate Invoice</span>
+                </button>
+            @endcan
+            @can('recordReceipt', \App\Models\Invoice::class)
+                <button
+                    type="button"
+                    @click="isNewReceiptOpen = true"
+                    class="flex items-center gap-1.5 px-4 py-2.5 rounded-full text-xs font-bold text-white bg-[#091315] hover:bg-black shadow-2xs transition-all cursor-pointer active:scale-95"
+                >
+                    <span>💳</span>
+                    <span>Payment Receipt</span>
+                </button>
+            @endcan
             <a href="{{ route('credit-debit-notes.index') }}" class="px-4 py-2.5 rounded-full text-xs font-bold text-neutral-800 bg-[#F5F6F8] hover:bg-neutral-100 border border-neutral-200/80 shadow-2xs transition-all flex items-center gap-1.5">
                 <span>📑</span>
                 <span>Credit & Debit Notes</span>
@@ -51,13 +57,13 @@
         </div>
     </div>
 
-    <!-- Rule Alert Banner -->
+    <!-- 2. Rule Alert Banner -->
     <div class="bg-[#F3FED4]/60 border border-[#D7FF53] rounded-2xl sm:rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-neutral-900">
         <div class="flex items-center gap-3">
             <span class="text-xl">🛡️</span>
             <div>
                 <span class="font-extrabold block font-display">Multi-PO Shipment Invoicing:</span>
-                <span class="text-neutral-700">You can split 1 Shipment LR across multiple invoices by selecting specific PO products for each invoice.</span>
+                <span class="text-neutral-700">Split 1 Shipment LR across multiple invoices by selecting specific PO products for each invoice.</span>
             </div>
         </div>
         <span class="text-xs font-bold px-3 py-1 rounded-full bg-white text-[#091315] border border-neutral-200/80 font-mono self-start sm:self-auto shadow-2xs">
@@ -65,18 +71,18 @@
         </span>
     </div>
 
-    <!-- Financial KPIs -->
+    <!-- 3. Financial KPIs -->
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div class="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
             <span class="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block font-mono">Total Invoiced</span>
             <p class="text-2xl font-black text-neutral-900 mt-1 font-display">{{ formatINR($totalBilled) }}</p>
-            <p class="text-[11px] text-neutral-500 font-bold mt-1 font-mono">{{ count($invoices) }} Tax Invoices</p>
+            <p class="text-[11px] text-neutral-500 font-bold mt-1 font-mono">{{ $allInvoicesCount }} Tax Invoices</p>
         </div>
 
         <div class="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
             <span class="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block font-mono">Total Collections</span>
             <p class="text-2xl font-black text-emerald-600 mt-1 font-display">{{ formatINR($totalReceived) }}</p>
-            <p class="text-[11px] text-emerald-700 font-bold mt-1 font-mono">{{ count($receipts) }} Settlements</p>
+            <p class="text-[11px] text-emerald-700 font-bold mt-1 font-mono">{{ $totalReceiptsCount }} Settlements</p>
         </div>
 
         <div class="bg-white p-4 sm:p-6 rounded-2xl sm:rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
@@ -86,111 +92,102 @@
         </div>
     </div>
 
-    <!-- View Switcher, Status Filters & Live Search Toolbar -->
-    <div class="bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <!-- Status Filter Pills -->
+    <!-- 4. Server-side Status Filters & Search Toolbar -->
+    <div class="bg-white p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div class="flex items-center gap-1.5 flex-wrap">
-            <button
-                type="button"
-                @click="filterStatus = 'ALL'"
-                :class="filterStatus === 'ALL' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80'"
-                class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
+            <a
+                href="{{ route('invoices.index', array_filter(['q' => $search])) }}"
+                class="px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 font-display {{ $status === 'ALL' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80' }}"
             >
                 <span>All Invoices</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'ALL' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-neutral-200 text-neutral-700'">{{ count($invoices) }}</span>
-            </button>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono {{ $status === 'ALL' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-neutral-200 text-neutral-700' }}">{{ $allInvoicesCount }}</span>
+            </a>
 
-            <button
-                type="button"
-                @click="filterStatus = 'UNPAID'"
-                :class="filterStatus === 'UNPAID' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80'"
-                class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
+            <a
+                href="{{ route('invoices.index', array_filter(['q' => $search, 'status' => 'UNPAID'])) }}"
+                class="px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 font-display {{ $status === 'UNPAID' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80' }}"
             >
                 <span>⏳ Awaiting Payment</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'UNPAID' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-amber-100 text-amber-800'">{{ $invoices->filter(fn($i) => ! $i->is_settled && $i->adjusted_balance_due > 0)->count() }}</span>
-            </button>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono {{ $status === 'UNPAID' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-amber-100 text-amber-800' }}">{{ $pendingCount }}</span>
+            </a>
 
-            <button
-                type="button"
-                @click="filterStatus = 'OVERDUE'"
-                :class="filterStatus === 'OVERDUE' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80'"
-                class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
+            <a
+                href="{{ route('invoices.index', array_filter(['q' => $search, 'status' => 'OVERDUE'])) }}"
+                class="px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 font-display {{ $status === 'OVERDUE' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80' }}"
             >
                 <span>🚨 Overdue</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'OVERDUE' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-rose-100 text-rose-800'">{{ $invoices->filter(fn($i) => ! $i->is_settled && $i->adjusted_balance_due > 0 && $i->due_date->isPast())->count() }}</span>
-            </button>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono {{ $status === 'OVERDUE' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-rose-100 text-rose-800' }}">{{ $overdueCount }}</span>
+            </a>
 
-            <button
-                type="button"
-                @click="filterStatus = 'PAID'"
-                :class="filterStatus === 'PAID' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80'"
-                class="px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 font-display"
+            <a
+                href="{{ route('invoices.index', array_filter(['q' => $search, 'status' => 'PAID'])) }}"
+                class="px-4 py-2 rounded-full text-xs font-bold transition-all flex items-center gap-1.5 font-display {{ $status === 'PAID' ? 'bg-[#091315] text-[#D7FF53] shadow-xs' : 'bg-[#F5F6F8] text-neutral-600 hover:text-neutral-900 border border-neutral-200/80' }}"
             >
                 <span>✓ Fully Settled</span>
-                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono" :class="filterStatus === 'PAID' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-emerald-100 text-emerald-800'">{{ $invoices->filter(fn($i) => $i->status === 'PAID' || $i->is_settled)->count() }}</span>
-            </button>
+                <span class="px-2 py-0.5 rounded-full text-[10px] font-mono {{ $status === 'PAID' ? 'bg-neutral-800 text-[#D7FF53]' : 'bg-emerald-100 text-emerald-800' }}">{{ $paidCount }}</span>
+            </a>
         </div>
 
-        <!-- Search Bar & View Mode Toggle -->
-        <div class="flex items-center gap-3 w-full md:w-auto">
-            <!-- Search Input -->
-            <div class="relative flex-1 md:w-64">
+        <form method="GET" action="{{ route('invoices.index') }}" class="flex items-center gap-2 w-full lg:w-80">
+            @if($status !== 'ALL')
+                <input type="hidden" name="status" value="{{ $status }}">
+            @endif
+            <div class="relative flex-1">
                 <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-neutral-400 text-xs">🔍</span>
                 <input
                     type="text"
-                    x-model="searchQuery"
+                    name="q"
+                    value="{{ $search }}"
                     placeholder="Search Invoice #, customer, PO, LR..."
                     class="w-full pl-9 pr-7 py-2 rounded-full text-xs bg-[#F5F6F8] border border-neutral-200/80 focus:bg-white focus:outline-hidden focus:ring-2 focus:ring-[#091315] transition-all placeholder:text-neutral-400"
                 >
-                <button
-                    x-show="searchQuery"
-                    @click="searchQuery = ''"
-                    class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-neutral-400 hover:text-neutral-600 text-xs cursor-pointer"
-                >✕</button>
+                @if($search !== '')
+                    <a href="{{ route('invoices.index', array_filter(['status' => $status !== 'ALL' ? $status : null])) }}"
+                       class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-neutral-400 hover:text-neutral-600 text-xs">✕</a>
+                @endif
             </div>
-
-            <!-- View Switcher -->
-            <div class="flex items-center bg-[#F5F6F8] p-1 rounded-full border border-neutral-200/80 shrink-0">
-                <button
-                    type="button"
-                    @click="setViewMode('table')"
-                    :class="viewMode === 'table' ? 'bg-[#091315] text-[#D7FF53] shadow-xs font-black' : 'text-neutral-600 hover:text-neutral-900 font-bold'"
-                    class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs transition-all cursor-pointer font-display"
-                    title="Compact ERP Table View"
-                >
-                    <span>☰</span>
-                    <span class="hidden sm:inline">Table</span>
-                </button>
-                <button
-                    type="button"
-                    @click="setViewMode('cards')"
-                    :class="viewMode === 'cards' ? 'bg-[#091315] text-[#D7FF53] shadow-xs font-black' : 'text-neutral-600 hover:text-neutral-900 font-bold'"
-                    class="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs transition-all cursor-pointer font-display"
-                    title="Ledger Cards View"
-                >
-                    <span>🗂️</span>
-                    <span class="hidden sm:inline">Cards</span>
-                </button>
-            </div>
-        </div>
+            <button type="submit" class="px-4 py-2 rounded-full text-xs font-bold text-white bg-[#091315] hover:bg-black cursor-pointer shrink-0">
+                Search
+            </button>
+        </form>
     </div>
 
-    <!-- 1. MODERN INVOICE & AR LEDGER CARDS VIEW -->
-    <div x-show="viewMode === 'cards'" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
+    <!-- 5. INVOICE & AR LEDGER CARDS GRID (Zero Tables) -->
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
         @forelse($invoices as $inv)
             @php
                 $rel = formatRelativeDate($inv->due_date);
-                $hasPayments = $inv->amount_received > 0 || $inv->receipts->count() > 0 || in_array($inv->status, ['PAID', 'PART_PAID']);
-                $currentGstRate = ($inv->subtotal > 0 && $inv->gst_amount > 0) ? round(($inv->gst_amount / $inv->subtotal) * 100, 1) : 0;
-                $effectiveShipment = $inv->commercialShipment ?? $inv->effective_shipment;
+                $hasPayments = $inv->amount_received > 0 || $inv->receipts->count() > 0 || in_array($inv->status, ['PAID', 'PART_PAID'], true);
+                $currentGstRate = (float) $inv->subtotal > 0 ? round(((float) $inv->gst_amount / (float) $inv->subtotal) * 100, 2) : 0.0;
+                $effectiveShipment = $resolvedShipments[$inv->public_id] ?? null;
                 $poList = array_filter(array_map('trim', explode(',', $inv->display_po_numbers)));
-                $pctCollected = $inv->total_amount > 0 ? min(100, round(($inv->amount_received / $inv->total_amount) * 100)) : 0;
-                $searchHaystack = strtolower("{$inv->invoice_number} {$inv->customer->company_name} {$inv->display_po_numbers} " . ($effectiveShipment?->lr_number ?? ''));
+                $matSub = (float) $inv->material_subtotal > 0 ? (float) $inv->material_subtotal : (float) $inv->subtotal;
+                $otherCharges = (float) $inv->material_subtotal > 0
+                    ? max(0.0, round((float) $inv->subtotal - (float) $inv->material_subtotal - (float) $inv->freight_amount, 2))
+                    : 0.0;
+
+                $effectiveTotal = $inv->adjusted_total_amount;
+                $effectiveCollected = $effectiveTotal > 0 ? min(100, round(($inv->amount_received / $effectiveTotal) * 100)) : 100;
+
+                $invoicePayload = [
+                    'public_id' => $inv->public_id,
+                    'invoice_number' => $inv->invoice_number,
+                    'invoice_date_formatted' => $inv->invoice_date_formatted,
+                    'due_date_formatted' => $inv->due_date_formatted,
+                    'material_subtotal' => $matSub,
+                    'freight_amount' => (float) $inv->freight_amount,
+                    'other_charges' => $otherCharges,
+                    'subtotal' => (float) $inv->subtotal,
+                    'notes' => $inv->notes,
+                    'customer' => $inv->customer ? [
+                        'public_id' => $inv->customer->public_id,
+                        'company_name' => $inv->customer->company_name,
+                        'payment_terms_days' => (int) ($inv->customer->payment_terms_days ?? 30),
+                    ] : null,
+                ];
             @endphp
-            <div
-                x-show="matchesFilter('{{ $inv->is_settled ? 'SETTLED' : $inv->status }}', {{ $rel['isOverdue'] && ! $inv->is_settled ? 'true' : 'false' }}, '{{ addslashes($searchHaystack) }}')"
-                class="bg-white rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] hover:shadow-md transition-all duration-200 flex flex-col justify-between overflow-hidden group"
-            >
+
+            <div class="bg-white rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] hover:shadow-md transition-all duration-200 flex flex-col justify-between overflow-hidden group">
                 <!-- Card Header: Invoice No + Status Pill -->
                 <div class="p-4 pb-3 border-b border-neutral-100 bg-[#F5F6F8]/60 flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2.5 min-w-0">
@@ -200,28 +197,21 @@
                         <div class="min-w-0">
                             <div class="flex items-center gap-1.5 flex-wrap">
                                 <span class="font-mono font-black text-sm text-neutral-900 block truncate">{{ $inv->invoice_number }}</span>
-                                <a href="{{ route('invoices.pdf', $inv->id) }}" target="_blank" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#091315] text-[#D7FF53] hover:bg-black transition-colors" title="Download Official Tax Invoice PDF">
+                                <a href="{{ route('invoices.pdf', $inv) }}" target="_blank" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#091315] text-[#D7FF53] hover:bg-black transition-colors" title="Download Official Tax Invoice PDF">
                                     📄 PDF
                                 </a>
-                                @if($inv->documents->isNotEmpty() && $inv->documents->first()?->id)
-                                    <a href="{{ route('documents.preview', $inv->documents->first()->id) }}" target="_blank" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors" title="View Supporting Document">
+                                @if($inv->documents->isNotEmpty() && $inv->documents->first())
+                                    <a href="{{ route('documents.preview', $inv->documents->first()) }}" target="_blank" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors" title="View Supporting Document">
                                         📎 Doc
                                     </a>
                                 @endif
                             </div>
-                            <span class="text-[10px] text-neutral-400 block font-mono">{{ $inv->invoice_date->format('d M Y') }}</span>
+                            <span class="text-[10px] text-neutral-400 block font-mono">{{ $inv->invoice_date?->format('d M Y') ?? '—' }}</span>
                         </div>
                     </div>
 
-                    <!-- Status Pill -->
                     <span
-                        class="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 border font-mono"
-                        :class="{
-                            'bg-emerald-50 text-emerald-800 border-emerald-200': '{{ $inv->status }}' === 'PAID',
-                            'bg-rose-50 text-rose-700 border-rose-200 animate-pulse': {{ $rel['isOverdue'] && $inv->adjusted_balance_due > 0 ? 'true' : 'false' }},
-                            'bg-amber-50 text-amber-800 border-amber-200': '{{ $inv->status }}' === 'PART_PAID',
-                            'bg-[#F5F6F8] text-neutral-700 border-neutral-200/80': '{{ $inv->status }}' !== 'PAID' && '{{ $inv->status }}' !== 'PART_PAID' && !{{ $rel['isOverdue'] && $inv->adjusted_balance_due > 0 ? 'true' : 'false' }}
-                        }"
+                        class="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 border font-mono {{ $inv->status === 'PAID' || $inv->is_settled ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : ($rel['isOverdue'] && $inv->adjusted_balance_due > 0 ? 'bg-rose-50 text-rose-700 border-rose-200 animate-pulse' : ($inv->status === 'PART_PAID' || $inv->amount_received > 0 ? 'bg-amber-50 text-amber-800 border-amber-200' : 'bg-[#F5F6F8] text-neutral-700 border-neutral-200/80')) }}"
                     >
                         @if($inv->status === 'PAID' || $inv->is_settled) ✓ Settled
                         @elseif($rel['isOverdue'] && $inv->adjusted_balance_due > 0) 🚨 Overdue
@@ -231,24 +221,28 @@
                     </span>
                 </div>
 
-                <!-- Card Body: Customer, Linked Logistics & Financials -->
+                <!-- Card Body -->
                 <div class="p-4 space-y-3.5 flex-1">
-                    <!-- Customer & Due Date Banner -->
                     <div>
                         <div class="flex items-center justify-between gap-2">
-                            <a href="{{ route('customers.show', $inv->customer_id) }}" class="font-black text-sm text-neutral-900 hover:text-neutral-600 truncate font-display" title="{{ $inv->customer->company_name }}">
-                                {{ $inv->customer->company_name ?? 'Client' }}
-                            </a>
+                            @if($inv->customer)
+                                <a href="{{ route('customers.show', $inv->customer) }}" class="font-black text-sm text-neutral-900 hover:text-neutral-600 truncate font-display" title="{{ $inv->customer->company_name }}">
+                                    {{ $inv->customer->company_name }}
+                                </a>
+                            @else
+                                <span class="font-black text-sm text-neutral-900 truncate font-display">Client</span>
+                            @endif
                             <span class="text-[10px] font-bold shrink-0 px-2 py-0.5 rounded-full font-mono {{ $rel['isOverdue'] && $inv->adjusted_balance_due > 0 ? 'bg-rose-50 text-rose-700 border border-rose-200 font-extrabold' : 'bg-[#F5F6F8] text-neutral-600 border border-neutral-200/60' }}">
                                 {{ $rel['text'] }}
                             </span>
                         </div>
-                        <div class="text-[11px] text-neutral-500 mt-0.5 font-mono">
-                            Due: <span class="font-bold text-neutral-700">{{ $inv->due_date->format('d M Y') }}</span>
+                        <div class="text-[11px] text-neutral-500 mt-0.5 font-mono flex items-center justify-between gap-2">
+                            <span>Due: <b class="text-neutral-700">{{ $inv->due_date?->format('d M Y') ?? '—' }}</b></span>
+                            <span>GST: <b class="text-neutral-700">{{ rtrim(rtrim(number_format($currentGstRate, 2), '0'), '.') }}%</b></span>
                         </div>
                     </div>
 
-                    <!-- Linked POs & Shipment LR Strip with 1-Click Track -->
+                    <!-- Linked POs & Shipment LR Strip (with Authenticated LR Link, Zero Tracking) -->
                     <div class="p-3 bg-[#F5F6F8] rounded-2xl border border-neutral-200/60 space-y-2">
                         <div class="flex items-center justify-between text-xs">
                             <span class="text-[10px] uppercase tracking-wider font-bold text-neutral-400 font-mono">Linked Order(s)</span>
@@ -268,27 +262,24 @@
                             @if($effectiveShipment)
                                 <div class="flex items-center gap-1.5">
                                     <span class="font-mono font-bold text-[10px] text-neutral-900 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                                        LR-{{ $effectiveShipment->lr_number }}
+                                        LR-{{ $effectiveShipment->lr_number ?: $effectiveShipment->shipment_number }}
                                     </span>
-                                    <button
-                                        type="button"
-                                        onclick="openLiveTracking({{ $effectiveShipment->id }}, '{{ $effectiveShipment->lr_number }}', '{{ addslashes($effectiveShipment->transporter) }}')"
-                                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-[#091315] text-[#D7FF53] hover:bg-neutral-800 shadow-2xs transition-colors cursor-pointer"
-                                        title="Track live carrier radar"
-                                    >
-                                        <span>📍 Track</span>
-                                    </button>
+                                    @if($effectiveShipment->lr_url)
+                                        <a
+                                            href="{{ route('shipments.lr', $effectiveShipment) }}"
+                                            target="_blank"
+                                            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-[#091315] text-[#D7FF53] hover:bg-neutral-800 shadow-2xs transition-colors"
+                                            title="View Authenticated LR Document"
+                                        >
+                                            <span>📄 View LR</span>
+                                        </a>
+                                    @endif
                                 </div>
                             @else
                                 <span class="text-xs text-neutral-400 italic">No LR linked</span>
                             @endif
                         </div>
                     </div>
-
-                    @php
-                        $effectiveTotal = $inv->adjusted_total_amount;
-                        $effectiveCollected = $effectiveTotal > 0 ? min(100, round(($inv->amount_received / $effectiveTotal) * 100)) : 100;
-                    @endphp
 
                     <!-- Payment Progress Bar -->
                     <div class="space-y-1">
@@ -304,7 +295,6 @@
                     </div>
 
                     @if($inv->total_debited_amount > 0 || $inv->total_credited_amount > 0)
-                        <!-- Notes Adjustment Indicator Pill -->
                         <div class="flex items-center justify-between text-[10px] font-mono font-bold px-2.5 py-1.5 bg-amber-50/80 border border-amber-200/80 rounded-xl text-amber-900">
                             <span>📑 Linked Notes:</span>
                             <span class="space-x-1.5">
@@ -327,8 +317,10 @@
                             </span>
                             @if($inv->total_debited_amount > 0 || $inv->total_credited_amount > 0)
                                 <span class="text-[8px] text-amber-800 font-extrabold block truncate font-mono">Adj: {{ formatINR($inv->adjusted_total_amount) }}</span>
-                            @elseif($inv->freight_amount > 0)
-                                <span class="text-[8px] text-emerald-700 font-bold block truncate font-mono">(+{{ formatINR($inv->freight_amount) }})</span>
+                            @elseif($inv->freight_amount > 0 || $otherCharges > 0)
+                                <span class="text-[8px] text-emerald-700 font-bold block truncate font-mono">
+                                    (+{{ formatINR((float) $inv->freight_amount + $otherCharges) }} chg)
+                                </span>
                             @endif
                         </div>
 
@@ -351,17 +343,19 @@
                 </div>
 
                 <!-- Card Footer Actions -->
-                <div class="p-3 bg-[#F5F6F8]/80 border-t border-neutral-100 flex items-center justify-between gap-2">
+                <div class="p-3 bg-[#F5F6F8]/80 border-t border-neutral-100 flex items-center justify-between gap-2 flex-wrap">
                     <div>
                         @if($inv->adjusted_balance_due > 0)
-                            <button
-                                type="button"
-                                @click="openReceiptModal({{ $inv->id }}, {{ $inv->adjusted_balance_due }})"
-                                class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] border border-[#c8f043] shadow-2xs transition-transform active:scale-95 cursor-pointer"
-                            >
-                                <span>💳</span>
-                                <span>Record Payment</span>
-                            </button>
+                            @can('recordReceipt', [\App\Models\Invoice::class, $inv])
+                                <button
+                                    type="button"
+                                    @click="openReceiptModal(@js($inv->public_id), {{ $inv->adjusted_balance_due }})"
+                                    class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] border border-[#c8f043] shadow-2xs transition-transform active:scale-95 cursor-pointer"
+                                >
+                                    <span>💳</span>
+                                    <span>Record Payment</span>
+                                </button>
+                            @endcan
                         @else
                             <span class="text-xs font-bold text-emerald-700 flex items-center gap-1 pl-1 font-mono">
                                 <span>✓</span>
@@ -372,7 +366,7 @@
 
                     <div class="flex items-center gap-1.5">
                         <a
-                            href="{{ route('invoices.pdf', $inv->id) }}"
+                            href="{{ route('invoices.pdf', $inv) }}"
                             target="_blank"
                             class="px-2.5 py-1.5 rounded-full text-xs font-bold text-neutral-800 bg-white hover:bg-neutral-100 border border-neutral-200/80 shadow-2xs transition-colors flex items-center gap-1"
                             title="Download Tax Invoice PDF"
@@ -381,7 +375,7 @@
                             <span>PDF</span>
                         </a>
                         <a
-                            href="{{ route('credit-debit-notes.index') }}?q={{ urlencode($inv->invoice_number) }}"
+                            href="{{ route('credit-debit-notes.index', ['q' => $inv->invoice_number]) }}"
                             class="px-2.5 py-1.5 rounded-full text-xs font-bold text-neutral-800 bg-white hover:bg-neutral-100 border border-neutral-200/80 shadow-2xs transition-colors flex items-center gap-1"
                             title="Credit / Debit Notes linked to this Invoice"
                         >
@@ -389,25 +383,30 @@
                             <span>Note</span>
                         </a>
                         @if(!$hasPayments)
-                            <button
-                                type="button"
-                                @click="openEditModal(@js($inv), {{ $currentGstRate }})"
-                                class="px-3 py-1.5 rounded-full text-xs font-bold text-neutral-700 bg-white hover:bg-neutral-100 border border-neutral-200/80 shadow-2xs transition-colors cursor-pointer"
-                                title="Edit Invoice Details"
-                            >
-                                ✏️ Edit
-                            </button>
-
-                            <form action="{{ route('invoices.destroy', $inv->id) }}" method="POST" onsubmit="return confirm('Are you sure you want to delete Invoice {{ $inv->invoice_number }}? This will deduct {{ formatINR($inv->total_amount) }} from customer ledger.');">
-                                @csrf
+                            @can('update', $inv)
                                 <button
-                                    type="submit"
-                                    class="p-1.5 rounded-full text-rose-600 bg-white hover:bg-rose-50 border border-rose-200 shadow-2xs transition-colors cursor-pointer text-xs font-bold"
-                                    title="Delete Invoice"
+                                    type="button"
+                                    @click="openEditModal(@js($invoicePayload), {{ $currentGstRate }})"
+                                    class="px-3 py-1.5 rounded-full text-xs font-bold text-neutral-700 bg-white hover:bg-neutral-100 border border-neutral-200/80 shadow-2xs transition-colors cursor-pointer"
+                                    title="Edit Invoice Details"
                                 >
-                                    🗑️
+                                    ✏️ Edit
                                 </button>
-                            </form>
+                            @endcan
+
+                            @can('delete', $inv)
+                                <form action="{{ route('invoices.destroy', $inv) }}" method="POST" x-data="vertixFormSubmit()" @submit="if (!confirm('Are you sure you want to delete Invoice {{ $inv->invoice_number }}? This will deduct {{ formatINR($inv->total_amount) }} from customer ledger.')) { $event.preventDefault(); return false; } return onSubmit($event);">
+                                    @csrf
+                                    <button
+                                        type="submit"
+                                        :disabled="isSubmitting"
+                                        class="p-1.5 rounded-full text-rose-600 bg-white hover:bg-rose-50 border border-rose-200 shadow-2xs transition-colors cursor-pointer text-xs font-bold disabled:opacity-50"
+                                        title="Delete Invoice"
+                                    >
+                                        🗑️
+                                    </button>
+                                </form>
+                            @endcan
                         @else
                             <span class="px-2.5 py-1 rounded-full text-[10px] font-bold text-neutral-400 bg-neutral-100 border border-neutral-200/60 font-mono" title="Settled against receipts">
                                 🔒 Locked
@@ -417,292 +416,85 @@
                 </div>
             </div>
         @empty
-            <div class="col-span-full bg-white p-10 rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] text-center space-y-3">
-                <div class="w-12 h-12 rounded-2xl bg-[#091315] text-[#D7FF53] flex items-center justify-center text-xl mx-auto shadow-xs border border-neutral-800">🧾</div>
-                <h4 class="font-bold text-sm text-neutral-900 font-display">No Invoices Issued</h4>
-                <p class="text-xs text-neutral-500 max-w-sm mx-auto">Click "+ Generate Invoice" to create your first invoice.</p>
+            <div class="col-span-full bg-white rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)]">
+                <x-empty-state
+                    icon="🧾"
+                    title="No Invoices Issued"
+                    description="No tax invoices match your current filter. Generate an invoice linked to a PO or Shipment LR."
+                    actionText="Generate Invoice"
+                    actionClick="openNewInvoiceModal()"
+                />
             </div>
         @endforelse
     </div>
 
-    <!-- 2. STREAMLINED 11-COLUMN FULL-WIDTH ERP DATA TABLE VIEW -->
-    <div x-show="viewMode === 'table'" class="bg-white rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] overflow-hidden w-full">
-        <div class="overflow-x-auto w-full">
-            <table class="w-full text-left text-xs border-collapse min-w-[1050px]">
-                <thead>
-                    <tr class="bg-[#091315] text-white border-b border-neutral-800">
-                        <th class="py-3.5 px-4 font-extrabold text-[10px] uppercase tracking-wider font-mono">Invoice No.</th>
-                        <th class="py-3.5 px-4 font-extrabold text-[10px] uppercase tracking-wider font-mono">Date</th>
-                        <th class="py-3.5 px-4 font-extrabold text-[10px] uppercase tracking-wider font-mono">Customer</th>
-                        <th class="py-3.5 px-4 font-extrabold text-[10px] uppercase tracking-wider font-mono">Linked PO</th>
-                        <th class="py-3.5 px-4 font-extrabold text-[10px] uppercase tracking-wider font-mono">Shipment / LR</th>
-                        <th class="py-3.5 px-4 font-extrabold text-[10px] uppercase tracking-wider font-mono text-right">Invoice Amount</th>
-                        <th class="py-3.5 px-4 font-extrabold text-[10px] uppercase tracking-wider font-mono text-right">Received</th>
-                        <th class="py-3.5 px-4 font-extrabold text-[10px] uppercase tracking-wider font-mono text-right">Balance Due</th>
-                        <th class="py-3.5 px-4 font-extrabold text-[10px] uppercase tracking-wider font-mono">Due Date & Aging</th>
-                        <th class="py-3.5 px-4 font-extrabold text-[10px] uppercase tracking-wider font-mono text-center">Status</th>
-                        <th class="py-3.5 px-4 font-extrabold text-[10px] uppercase tracking-wider font-mono text-center">Actions</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-neutral-100">
-                    @forelse($invoices as $inv)
-                        @php
-                            $rel = formatRelativeDate($inv->due_date);
-                            $hasPayments = $inv->amount_received > 0 || $inv->receipts->count() > 0 || in_array($inv->status, ['PAID', 'PART_PAID']);
-                            $currentGstRate = ($inv->subtotal > 0 && $inv->gst_amount > 0) ? round(($inv->gst_amount / $inv->subtotal) * 100, 1) : 0;
-                            $effectiveShipment = $inv->commercialShipment ?? $inv->effective_shipment;
-                            $poList = array_filter(array_map('trim', explode(',', $inv->display_po_numbers)));
-                            $searchHaystack = strtolower("{$inv->invoice_number} {$inv->customer->company_name} {$inv->display_po_numbers} " . ($effectiveShipment?->lr_number ?? ''));
-                        @endphp
-                        <tr
-                            x-show="matchesFilter('{{ $inv->is_settled ? 'SETTLED' : $inv->status }}', {{ $rel['isOverdue'] && ! $inv->is_settled ? 'true' : 'false' }}, '{{ addslashes($searchHaystack) }}')"
-                            class="hover:bg-[#F5F6F8]/70 transition-colors"
-                        >
-                            <!-- 1. Invoice No. -->
-                            <td class="py-3.5 px-4 whitespace-nowrap">
-                                <div class="flex items-center gap-1.5">
-                                    <span class="font-mono font-black text-neutral-900 text-xs">{{ $inv->invoice_number }}</span>
-                                    <a href="{{ route('invoices.pdf', $inv->id) }}" target="_blank" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#091315] text-[#D7FF53] hover:bg-black transition-colors" title="Official Tax Invoice PDF">
-                                        📄 PDF
-                                    </a>
-                                    @if($inv->documents->isNotEmpty() && $inv->documents->first()?->id)
-                                        <a href="{{ route('documents.preview', $inv->documents->first()->id) }}" target="_blank" class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition-colors" title="Supporting Document">
-                                            📎
-                                        </a>
-                                    @endif
-                                </div>
-                            </td>
+    <x-pagination :paginator="$invoices" label="tax invoices" />
 
-                            <!-- 2. Invoice Date -->
-                            <td class="py-3.5 px-4 whitespace-nowrap">
-                                <span class="text-neutral-500 font-mono text-[11px]">{{ $inv->invoice_date->format('d M Y') }}</span>
-                            </td>
-
-                            <!-- 3. Customer -->
-                            <td class="py-3.5 px-4">
-                                <a href="{{ route('customers.show', $inv->customer_id) }}" class="font-bold text-neutral-900 hover:text-neutral-600 block transition-colors font-display text-xs truncate max-w-[200px]" title="{{ $inv->customer->company_name }}">
-                                    {{ $inv->customer->company_name ?? '—' }}
-                                </a>
-                                @if($inv->customer->city)
-                                    <span class="text-[10px] text-neutral-400 font-mono block mt-0.5">📍 {{ $inv->customer->city }}</span>
-                                @endif
-                            </td>
-
-                            <!-- 4. Linked PO -->
-                            <td class="py-3.5 px-4">
-                                <div class="flex items-center gap-1 flex-wrap">
-                                    @forelse($poList as $p)
-                                        <span class="px-2 py-0.5 rounded-full bg-[#F5F6F8] text-neutral-800 font-mono font-bold text-[10px] border border-neutral-200/60">
-                                            {{ trim($p) }}
-                                        </span>
-                                    @empty
-                                        <span class="text-neutral-400 font-mono text-[10px]">Direct PO</span>
-                                    @endforelse
-                                </div>
-                            </td>
-
-                            <!-- 5. Shipment / LR -->
-                            <td class="py-3.5 px-4 whitespace-nowrap">
-                                @if($effectiveShipment)
-                                    <div class="flex items-center gap-1.5">
-                                        <span class="font-mono font-bold text-[10px] text-neutral-900 bg-amber-50 px-2 py-0.5 rounded-full border border-amber-200">
-                                            LR-{{ $effectiveShipment->lr_number }}
-                                        </span>
-                                        <button
-                                            type="button"
-                                            onclick="openLiveTracking({{ $effectiveShipment->id }}, '{{ $effectiveShipment->lr_number }}', '{{ addslashes($effectiveShipment->transporter) }}')"
-                                            class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[9px] font-extrabold bg-[#091315] text-[#D7FF53] hover:bg-neutral-800 shadow-2xs cursor-pointer transition-colors"
-                                            title="Track carrier live"
-                                        >
-                                            <span>📍 Track</span>
-                                        </button>
-                                    </div>
-                                @else
-                                    <span class="text-neutral-400 italic text-[11px]">—</span>
-                                @endif
-                            </td>
-
-                            <!-- 6. Invoice Amount -->
-                            <td class="py-3.5 px-4 text-right whitespace-nowrap">
-                                <span class="font-black text-neutral-900 text-xs font-mono block">{{ formatINR($inv->total_amount) }}</span>
-                                @if($inv->total_debited_amount > 0 || $inv->total_credited_amount > 0)
-                                    <span class="text-[9px] text-amber-800 font-extrabold font-mono block">Adj: {{ formatINR($inv->adjusted_total_amount) }}</span>
-                                    <span class="text-[8px] text-neutral-500 font-mono block">
-                                        @if($inv->total_debited_amount > 0)
-                                            +{{ formatINR($inv->total_debited_amount) }} DN
-                                        @endif
-                                        @if($inv->total_credited_amount > 0)
-                                            -{{ formatINR($inv->total_credited_amount) }} CN
-                                        @endif
-                                    </span>
-                                @elseif($inv->freight_amount > 0)
-                                    <span class="text-[9px] text-emerald-700 font-mono font-bold block">(+{{ formatINR($inv->freight_amount) }} Frt)</span>
-                                @else
-                                    <span class="text-[10px] text-neutral-400 font-mono block mt-0.5">Taxable: {{ formatINR($inv->subtotal) }}</span>
-                                @endif
-                            </td>
-
-                            <!-- 7. Amount Received -->
-                            <td class="py-3.5 px-4 text-right whitespace-nowrap">
-                                <span class="font-bold text-emerald-600 text-xs font-mono block">{{ formatINR($inv->amount_received) }}</span>
-                            </td>
-
-                            <!-- 8. Balance Due -->
-                            <td class="py-3.5 px-4 text-right whitespace-nowrap">
-                                <span class="font-black text-xs font-mono block {{ $inv->adjusted_balance_due > 0 ? 'text-rose-600' : 'text-neutral-400' }}">
-                                    {{ formatINR($inv->adjusted_balance_due) }}
-                                </span>
-                            </td>
-
-                            <!-- 9. Due Date & Aging -->
-                            <td class="py-3.5 px-4 whitespace-nowrap">
-                                <span class="font-mono text-xs text-neutral-700 block">{{ $inv->due_date->format('d M Y') }}</span>
-                                <span class="text-[10px] font-bold px-2 py-0.5 rounded-full font-mono mt-0.5 inline-block {{ $rel['isOverdue'] && $inv->adjusted_balance_due > 0 ? 'bg-rose-50 text-rose-700 border border-rose-200' : 'bg-[#F5F6F8] text-neutral-600 border border-neutral-200/60' }}">
-                                    {{ $rel['text'] }}
-                                </span>
-                            </td>
-
-                            <!-- 10. Status -->
-                            <td class="py-3.5 px-4 text-center whitespace-nowrap">
-                                <span
-                                    class="px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border font-mono inline-block"
-                                    :class="{
-                                        'bg-emerald-50 text-emerald-800 border-emerald-200': '{{ $inv->status }}' === 'PAID',
-                                        'bg-rose-50 text-rose-700 border-rose-200 animate-pulse': {{ $rel['isOverdue'] && $inv->adjusted_balance_due > 0 ? 'true' : 'false' }},
-                                        'bg-amber-50 text-amber-800 border-amber-200': '{{ $inv->status }}' === 'PART_PAID',
-                                        'bg-[#F5F6F8] text-neutral-700 border-neutral-200/80': '{{ $inv->status }}' !== 'PAID' && '{{ $inv->status }}' !== 'PART_PAID' && !{{ $rel['isOverdue'] && $inv->adjusted_balance_due > 0 ? 'true' : 'false' }}
-                                    }"
-                                >
-                                    @if($inv->status === 'PAID' || $inv->is_settled) ✓ Settled
-                                    @elseif($rel['isOverdue'] && $inv->adjusted_balance_due > 0) 🚨 Overdue
-                                    @elseif($inv->status === 'PART_PAID' || $inv->amount_received > 0) ⚡ Part Paid
-                                    @else ⏳ Awaiting
-                                    @endif
-                                </span>
-                            </td>
-
-                            <!-- 11. Actions -->
-                            <td class="py-3.5 px-4 text-center whitespace-nowrap">
-                                <div class="flex items-center justify-center gap-1.5">
-                                    <a
-                                        href="{{ route('invoices.pdf', $inv->id) }}"
-                                        target="_blank"
-                                        class="p-1.5 rounded-full text-neutral-700 hover:bg-neutral-100 border border-neutral-200/80 text-xs font-bold cursor-pointer transition-colors"
-                                        title="Download Tax Invoice PDF"
-                                    >
-                                        📄
-                                    </a>
-                                    @if($inv->adjusted_balance_due > 0)
-                                        <button
-                                            type="button"
-                                            @click="openReceiptModal({{ $inv->id }}, {{ $inv->adjusted_balance_due }})"
-                                            class="px-2.5 py-1 rounded-full bg-[#D7FF53] text-[#091315] hover:bg-[#c8f043] border border-[#c8f043] text-[10px] font-extrabold shadow-2xs transition-transform active:scale-95 cursor-pointer flex items-center gap-1"
-                                            title="Payment Receipt"
-                                        >
-                                            <span>💳</span>
-                                            <span>Pay</span>
-                                        </button>
-                                    @endif
-
-                                    @if(!$hasPayments)
-                                        <button
-                                            type="button"
-                                            @click="openEditModal(@js($inv), {{ $currentGstRate }})"
-                                            class="p-1.5 rounded-full text-neutral-700 hover:bg-neutral-100 border border-neutral-200/80 text-xs font-bold cursor-pointer transition-colors"
-                                            title="Edit Invoice"
-                                        >
-                                            ✏️
-                                        </button>
-
-                                        <form action="{{ route('invoices.destroy', $inv->id) }}" method="POST" onsubmit="return confirm('Delete Invoice {{ $inv->invoice_number }}?');">
-                                            @csrf
-                                            <button
-                                                type="submit"
-                                                class="p-1.5 rounded-full text-rose-600 hover:bg-rose-50 border border-rose-200 text-xs font-bold cursor-pointer transition-colors"
-                                                title="Delete Invoice"
-                                            >
-                                                🗑️
-                                            </button>
-                                        </form>
-                                    @else
-                                        <span class="p-1 text-[10px] text-neutral-400" title="Settled against receipts">🔒</span>
-                                    @endif
-                                </div>
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="11" class="p-10 text-center text-neutral-400 italic font-medium">
-                                No tax invoices found matching filter criteria. Click "+ Generate Invoice" to create one.
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
-        </div>
-    </div>
-
-    <!-- 3. PAYMENT RECEIPTS AUDIT TABLE -->
-    <div class="bg-white rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] overflow-hidden w-full">
-        <div class="p-4 lg:p-5 border-b border-neutral-100 flex items-center justify-between">
+    <!-- 6. PAYMENT RECEIPTS AUDIT CARDS (Zero Tables) -->
+    <div class="bg-white rounded-3xl border border-neutral-200/80 shadow-[0_2px_12px_rgba(0,0,0,0.02)] overflow-hidden w-full p-4 sm:p-6 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-neutral-100">
             <div class="flex items-center gap-2.5">
                 <span class="text-base">💳</span>
                 <h3 class="font-black text-sm text-neutral-900 font-display tracking-tight">Payment Receipts & Bank Settlements</h3>
             </div>
             <div class="flex items-center gap-2">
                 <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/60 font-mono">
-                    {{ $receipts->where('payment_mode', '!=', 'ADVANCE_OFFSET')->count() }} Bank Credits
+                    {{ $bankCreditsCount }} Bank Credits
                 </span>
-                @if($receipts->where('payment_mode', 'ADVANCE_OFFSET')->count() > 0)
-                <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200/60 font-mono">
-                    {{ $receipts->where('payment_mode', 'ADVANCE_OFFSET')->count() }} Offsets
-                </span>
+                @if($advanceOffsetsCount > 0)
+                    <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200/60 font-mono">
+                        {{ $advanceOffsetsCount }} Offsets
+                    </span>
                 @endif
             </div>
         </div>
-        <div class="overflow-x-auto w-full">
-            <table class="w-full text-left text-xs border-collapse min-w-[700px]">
-                <thead>
-                    <tr class="bg-[#F5F6F8] text-neutral-600 border-b border-neutral-200/80">
-                        <th class="py-3 px-4 font-bold font-mono text-[10px] uppercase tracking-wider">Receipt Date</th>
-                        <th class="py-3 px-4 font-bold font-mono text-[10px] uppercase tracking-wider">Invoice No</th>
-                        <th class="py-3 px-4 font-bold font-mono text-[10px] uppercase tracking-wider">Customer</th>
-                        <th class="py-3 px-4 font-bold font-mono text-[10px] uppercase tracking-wider text-right">Amount Received</th>
-                        <th class="py-3 px-4 font-bold font-mono text-[10px] uppercase tracking-wider">Mode</th>
-                        <th class="py-3 px-4 font-bold font-mono text-[10px] uppercase tracking-wider">Bank UTR Ref</th>
-                        <th class="py-3 px-4 font-bold font-mono text-[10px] uppercase tracking-wider">Remarks</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-neutral-100">
-                    @forelse($receipts as $r)
-                        <tr class="hover:bg-[#F5F6F8]/70 transition-colors {{ $r->payment_mode === 'ADVANCE_OFFSET' ? 'bg-amber-50/20' : '' }}">
-                            <td class="py-3 px-4 text-neutral-600 font-mono">{{ $r->receipt_date->format('d M Y') }}</td>
-                            <td class="py-3 px-4 font-mono font-black text-neutral-900">{{ $r->invoice->invoice_number ?? '—' }}</td>
-                            <td class="py-3 px-4 font-bold text-neutral-900 font-display">{{ $r->customer->company_name ?? '—' }}</td>
-                            <td class="py-3 px-4 text-right font-black font-mono {{ $r->payment_mode === 'ADVANCE_OFFSET' ? 'text-amber-800' : 'text-emerald-700' }}">{{ formatINR($r->amount_received) }}</td>
-                            <td class="py-3 px-4 font-semibold text-neutral-700">
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            @forelse($receipts as $r)
+                <div class="p-3.5 rounded-2xl border border-neutral-200/80 {{ $r->payment_mode === 'ADVANCE_OFFSET' ? 'bg-amber-50/30' : 'bg-[#F5F6F8]/60' }} flex flex-col justify-between gap-2.5 text-xs">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="font-mono font-black text-neutral-900">{{ $r->invoice->invoice_number ?? '—' }}</span>
                                 @if($r->payment_mode === 'ADVANCE_OFFSET')
-                                    <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-mono font-bold tracking-tight">⚡ ADVANCE_OFFSET (Book Entry)</span>
+                                    <span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-mono font-bold">⚡ ADVANCE_OFFSET</span>
                                 @else
-                                    <span class="px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-800 text-[10px] font-mono font-bold">{{ $r->payment_mode }}</span>
+                                    <span class="px-2 py-0.5 rounded-full bg-white text-neutral-800 border border-neutral-200 text-[10px] font-mono font-bold">{{ $r->payment_mode }}</span>
                                 @endif
-                            </td>
-                            <td class="py-3 px-4 font-mono text-neutral-600">{{ $r->reference_number ?: '—' }}</td>
-                            <td class="py-3 px-4 text-neutral-500">{{ $r->remarks ?: 'Payment settled' }}</td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="7" class="p-8 text-center text-neutral-400 italic">
-                                No payment receipts logged yet.
-                            </td>
-                        </tr>
-                    @endforelse
-                </tbody>
-            </table>
+                            </div>
+                            @if($r->customer)
+                                <a href="{{ route('customers.show', $r->customer) }}" class="font-bold text-neutral-800 hover:underline font-display block truncate mt-0.5">
+                                    {{ $r->customer->company_name }}
+                                </a>
+                            @else
+                                <span class="font-bold text-neutral-500 block mt-0.5">—</span>
+                            @endif
+                        </div>
+
+                        <div class="text-right shrink-0">
+                            <span class="font-black font-mono text-sm {{ $r->payment_mode === 'ADVANCE_OFFSET' ? 'text-amber-800' : 'text-emerald-700' }} block">
+                                {{ formatINR($r->amount_received) }}
+                            </span>
+                            <span class="text-[10px] text-neutral-500 font-mono">{{ $r->receipt_date?->format('d M Y') ?? '—' }}</span>
+                        </div>
+                    </div>
+
+                    <div class="pt-2 border-t border-neutral-200/60 flex items-center justify-between gap-2 text-[11px] text-neutral-500">
+                        <span class="font-mono truncate">Ref: <b class="text-neutral-700">{{ $r->reference_number ?: '—' }}</b></span>
+                        <span class="truncate max-w-[60%]" title="{{ $r->remarks }}">{{ $r->remarks ?: 'Payment settled' }}</span>
+                    </div>
+                </div>
+            @empty
+                <div class="col-span-full py-8 text-center text-xs text-neutral-400 italic">
+                    No payment receipts logged yet.
+                </div>
+            @endforelse
         </div>
+
+        <x-pagination :paginator="$receipts" label="payment receipts" />
     </div>
 
-    <!-- Generate Invoice Modal (With Multi-PO Shipment Item Allocation) -->
+    <!-- 7. Generate Invoice Modal (With Multi-PO Shipment Item Allocation) -->
     <template x-teleport="body">
         <div x-show="isNewInvoiceOpen" x-cloak class="fixed inset-0 z-[100] bg-black/60 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
             <div @click.outside="isNewInvoiceOpen = false" class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-neutral-200/80 w-full max-w-3xl overflow-hidden max-h-[92vh] flex flex-col" x-data="invoiceModalForm()">
@@ -716,38 +508,50 @@
                             <p class="text-[11px] text-[#D7FF53] font-mono">Match against Shipment LR • Multi-PO Product Allocation</p>
                         </div>
                     </div>
-                    <button @click="isNewInvoiceOpen = false" class="text-neutral-400 hover:text-white cursor-pointer transition-colors">✕</button>
+                    <button type="button" @click="isNewInvoiceOpen = false" class="text-neutral-400 hover:text-white cursor-pointer transition-colors">✕</button>
                 </div>
 
-                <form action="{{ route('invoices.store') }}" method="POST" enctype="multipart/form-data" class="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto flex-1">
+                <form action="{{ route('invoices.store') }}" method="POST" enctype="multipart/form-data" class="p-4 sm:p-5 space-y-4 text-xs overflow-y-auto flex-1" x-data="vertixFormSubmit()" @submit="onSubmit($event)">
                     @csrf
 
                     <!-- Customer Account -->
                     <div>
                         <label class="block font-bold text-slate-700 mb-1">Customer Account *</label>
-                        <select name="customer_id" x-model="selectedCustomerId" @change="onCustomerChange()" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold bg-white" required>
+                        <select name="customer_id" x-model="selectedCustomerPublicId" @change="onCustomerChange()" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold bg-white" required>
                             <option value="">-- Choose Customer --</option>
                             @foreach($customers as $c)
-                                <option value="{{ $c->id }}" data-credit-days="{{ $c->payment_terms_days ?? 30 }}">{{ $c->company_name }} ({{ $c->customer_code }}) · {{ $c->payment_terms_days ?? 30 }}D Credit · {{ $c->city }}</option>
+                                <option value="{{ $c->public_id }}" data-credit-days="{{ $c->payment_terms_days ?? 30 }}">{{ $c->company_name }} ({{ $c->customer_code }}) · {{ $c->payment_terms_days ?? 30 }}D Credit · {{ $c->city }}</option>
                             @endforeach
                         </select>
                     </div>
 
+                    @if($salespeople->isNotEmpty())
+                        <div>
+                            <label class="block font-bold text-slate-700 mb-1">Assigned Sales Representative</label>
+                            <select name="salesperson_id" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-medium bg-white">
+                                <option value="">Default (Logged-in User)</option>
+                                @foreach($salespeople as $sp)
+                                    <option value="{{ $sp->public_id }}">{{ $sp->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    @endif
+
                     <!-- Shipment LR Link (Optional) -->
-                    <div x-show="selectedCustomerId">
+                    <div x-show="selectedCustomerPublicId">
                         <div class="flex items-center justify-between mb-1">
                             <label class="block font-bold text-slate-700">Linked Commercial Shipment / LR (Auto-fills Dispatched Items)</label>
                             <span class="text-[10px] text-brand-700 font-bold" x-text="getAvailableShipments().length + ' Un-invoiced LR(s) Available'"></span>
                         </div>
-                        <select name="commercial_shipment_id" x-model="selectedShipmentId" @change="onShipmentChange()" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-amber-50/70 font-medium text-xs">
+                        <select name="commercial_shipment_id" x-model="selectedShipmentPublicId" @change="onShipmentChange()" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-amber-50/70 font-medium text-xs">
                             <option value="">-- Direct Invoice (No LR Link) --</option>
-                            <template x-for="ship in getAvailableShipments()" :key="ship.id">
-                                <option :value="ship.id" x-text="'LR-' + ship.lr_number + ' · ' + ship.transporter + ' (' + ship.shipment_date + ') — Un-invoiced: ₹' + Number(ship.remaining_material_amount).toLocaleString('en-IN') + (ship.unadjusted_advance > 0 ? ' [⚡ Advance: ₹' + Number(ship.unadjusted_advance).toLocaleString('en-IN') + ']' : '')"></option>
+                            <template x-for="ship in getAvailableShipments()" :key="ship.public_id">
+                                <option :value="ship.public_id" x-text="'LR-' + ship.lr_number + ' · ' + ship.transporter + ' (' + ship.shipment_date + ') — Un-invoiced: ₹' + Number(ship.remaining_material_amount).toLocaleString('en-IN') + (ship.unadjusted_advance > 0 ? ' [⚡ Advance: ₹' + Number(ship.unadjusted_advance).toLocaleString('en-IN') + ']' : '')"></option>
                             </template>
                         </select>
                     </div>
 
-                    <!-- DISPATCHED ITEMS ALLOCATION TABLE (When Shipment is selected) -->
+                    <!-- DISPATCHED ITEMS ALLOCATION -->
                     <div x-show="selectedShipment && shipmentItems.length > 0" class="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
                         <div class="flex items-center justify-between">
                             <div>
@@ -794,7 +598,6 @@
                                         </div>
                                     </div>
 
-                                    <!-- Hidden form inputs for selected items -->
                                     <template x-if="item.selected && item.remaining_amount > 0">
                                         <div>
                                             <input type="hidden" :name="'selected_items[' + idx + '][commercial_shipment_item_id]'" :value="item.id">
@@ -807,7 +610,6 @@
                             </template>
                         </div>
 
-                        <!-- Auto-detected Linked POs Display -->
                         <div class="pt-2 flex items-center justify-between text-xs border-t border-slate-200">
                             <span class="text-slate-600 font-medium">Auto-Linked Purchase Orders:</span>
                             <div class="flex items-center gap-1">
@@ -819,8 +621,8 @@
                         </div>
                     </div>
 
-                    <!-- DIRECT LINE ITEMS (When NO Shipment is selected) -->
-                    <div class="space-y-3 pt-2" x-show="!selectedShipment && selectedCustomerId">
+                    <!-- DIRECT LINE ITEMS -->
+                    <div class="space-y-3 pt-2" x-show="!selectedShipment && selectedCustomerPublicId">
                         <div class="flex items-center justify-between">
                             <div>
                                 <span class="font-black text-sm text-slate-900">Direct Product Line Items</span>
@@ -851,18 +653,18 @@
                                     <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end pr-0 sm:pr-5">
                                         <div class="sm:col-span-5">
                                             <label class="block font-bold text-slate-700 mb-1 text-[11px]" x-text="'Item #' + (idx + 1) + ' Product *'"></label>
-                                            <select :name="'items[' + idx + '][product_id]'" x-model="item.product_id" @change="onProductSelect(item, $event)" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-medium text-xs bg-white" required>
+                                            <select :name="'items[' + idx + '][product_id]'" x-model="item.product_public_id" @change="onProductSelect(item, $event)" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-medium text-xs bg-white" required>
                                                 @foreach($products as $p)
-                                                    <option value="{{ $p->id }}" data-rate="{{ $p->standard_rate }}">{{ $p->product_name }}</option>
+                                                    <option value="{{ $p->public_id }}" data-rate="{{ $p->standard_rate }}">{{ $p->product_name }}</option>
                                                 @endforeach
                                             </select>
                                         </div>
                                         <div class="sm:col-span-3">
                                             <label class="block font-bold text-slate-700 mb-1 text-[11px]">Sales Order (PO)</label>
-                                            <select :name="'items[' + idx + '][order_id]'" x-model="item.order_id" @change="recalculateDirectTotals(); calculateDueDate();" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-medium text-xs bg-white">
+                                            <select :name="'items[' + idx + '][order_id]'" x-model="item.order_public_id" @change="recalculateDirectTotals(); calculateDueDate();" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg font-medium text-xs bg-white">
                                                 <option value="">-- Direct Sale --</option>
-                                                <template x-for="ord in getCustomerOrders()" :key="ord.id">
-                                                    <option :value="ord.id" x-text="ord.order_number + (ord.po_number ? ' (' + ord.po_number + ')' : '')"></option>
+                                                <template x-for="ord in getCustomerOrders()" :key="ord.public_id">
+                                                    <option :value="ord.public_id" x-text="ord.order_number + (ord.po_number ? ' (' + ord.po_number + ')' : '')"></option>
                                                 </template>
                                             </select>
                                         </div>
@@ -891,7 +693,7 @@
                     <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         <div>
                             <label class="block font-bold text-slate-700 mb-1">Invoice Number *</label>
-                            <input type="text" name="invoice_number" placeholder="e.g. INV-158" class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold text-xs" required>
+                            <input type="text" name="invoice_number" value="{{ old('invoice_number') }}" placeholder="e.g. INV-158" class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono font-bold text-xs" required>
                         </div>
                         <div>
                             <label class="block font-bold text-slate-700 mb-1">Invoice Date *</label>
@@ -904,29 +706,27 @@
                             </div>
                             <input type="date" name="due_date" x-model="dueDate" class="w-full px-3 py-2 border border-slate-300 rounded-xl text-xs font-bold text-slate-900" required>
 
-                            <!-- Quick Credit Terms Preset Chips -->
                             <div class="flex items-center gap-1 mt-1.5 overflow-x-auto py-0.5">
-                                <button type="button" @click="applyPresetDays(0, '⚡ Immediate / Advance')" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer" :class="activeCreditDays === 0 ? 'bg-slate-900 text-[#D7FF53] border-slate-900 font-bold' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'" title="Immediate / 0 Days Advance">0D Adv</button>
-                                <button type="button" @click="applyPresetDays(15, '15 Days Credit')" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer" :class="activeCreditDays === 15 ? 'bg-slate-900 text-[#D7FF53] border-slate-900 font-bold' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'" title="15 Days Credit">15D</button>
-                                <button type="button" @click="applyPresetDays(30, '30 Days Credit')" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer" :class="activeCreditDays === 30 ? 'bg-slate-900 text-[#D7FF53] border-slate-900 font-bold' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'" title="30 Days Credit">30D</button>
-                                <button type="button" @click="applyPresetDays(45, '45 Days Credit')" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer" :class="activeCreditDays === 45 ? 'bg-slate-900 text-[#D7FF53] border-slate-900 font-bold' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'" title="45 Days Credit">45D</button>
-                                <button type="button" @click="applyPresetDays(60, '60 Days Credit')" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer" :class="activeCreditDays === 60 ? 'bg-slate-900 text-[#D7FF53] border-slate-900 font-bold' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'" title="60 Days Credit">60D</button>
-                                <button type="button" @click="applyCustomerDefaultDays()" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200" title="Reset to Client Agreed Terms">Client Terms</button>
+                                <button type="button" @click="applyPresetDays(0, '⚡ Immediate / Advance')" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer" :class="activeCreditDays === 0 ? 'bg-slate-900 text-[#D7FF53] border-slate-900 font-bold' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'">0D Adv</button>
+                                <button type="button" @click="applyPresetDays(15, '15 Days Credit')" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer" :class="activeCreditDays === 15 ? 'bg-slate-900 text-[#D7FF53] border-slate-900 font-bold' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'">15D</button>
+                                <button type="button" @click="applyPresetDays(30, '30 Days Credit')" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer" :class="activeCreditDays === 30 ? 'bg-slate-900 text-[#D7FF53] border-slate-900 font-bold' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'">30D</button>
+                                <button type="button" @click="applyPresetDays(45, '45 Days Credit')" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer" :class="activeCreditDays === 45 ? 'bg-slate-900 text-[#D7FF53] border-slate-900 font-bold' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'">45D</button>
+                                <button type="button" @click="applyPresetDays(60, '60 Days Credit')" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer" :class="activeCreditDays === 60 ? 'bg-slate-900 text-[#D7FF53] border-slate-900 font-bold' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'">60D</button>
+                                <button type="button" @click="applyCustomerDefaultDays()" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border transition-colors cursor-pointer bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200">Client Terms</button>
                             </div>
                         </div>
                     </div>
 
-                    <!-- Hidden material_subtotal for direct invoicing -->
                     <input type="hidden" name="material_subtotal" :value="materialSubtotal">
 
-                    <!-- Tax & Additional Charges Section -->
+                    <!-- Tax & Additional Charges -->
                     <div class="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-3">
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <div>
                                 <label class="block font-bold text-slate-700 mb-1">GST Tax Rate</label>
                                 <select name="gst_rate" x-model="gstRate" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white font-bold text-xs">
                                     <option value="0">0% (Exempt/Export)</option>
-                                    <option value="5" selected>5% (Dehydrated Spices Standard)</option>
+                                    <option value="5">5% (Standard)</option>
                                     <option value="12">12%</option>
                                     <option value="18">18%</option>
                                 </select>
@@ -936,16 +736,16 @@
                                     <label class="block font-bold text-slate-700 text-xs">Freight (₹)</label>
                                     <span class="text-[10px] font-bold px-1.5 py-0.2 rounded" :class="freightMode === 'PAID' ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-600'" x-text="'LR: ' + freightMode"></span>
                                 </div>
-                                <input type="number" step="1" min="0" name="freight_amount" x-model="freightAmount" placeholder="0" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white font-bold text-xs">
+                                <input type="number" step="0.01" min="0" name="freight_amount" x-model="freightAmount" placeholder="0" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white font-bold text-xs">
                             </div>
                             <div>
                                 <label class="block font-bold text-slate-700 mb-1">Other / Insurance (₹)</label>
-                                <input type="number" step="1" min="0" name="other_charges" x-model="otherCharges" placeholder="0" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white font-bold text-xs">
+                                <input type="number" step="0.01" min="0" name="other_charges" x-model="otherCharges" placeholder="0" class="w-full px-2.5 py-1.5 border border-slate-300 rounded-xl bg-white font-bold text-xs">
                             </div>
                         </div>
                     </div>
 
-                    <!-- Live Real-Time Breakdown Summary -->
+                    <!-- Live Breakdown Summary -->
                     <div class="p-4 bg-slate-900 text-white rounded-2xl space-y-1.5 text-xs shadow-inner">
                         <div class="flex items-center justify-between text-slate-400">
                             <span>Material Subtotal:</span>
@@ -955,7 +755,7 @@
                             <span>Freight / Transport Charges:</span>
                             <span class="font-bold text-emerald-400 font-mono" x-text="'+ ₹' + Number(freightAmount || 0).toLocaleString('en-IN')"></span>
                         </div>
-                        <div x-show="parseFloat(otherCharges) > 0" class="flex items-center justify-between text-slate-400">
+                        <div x-show="parseFloat(otherCharges) > 0" class="flex items-center justify-between text-slate-300">
                             <span>Other Charges / Insurance:</span>
                             <span class="font-mono text-slate-200" x-text="'+ ₹' + Number(otherCharges || 0).toLocaleString('en-IN')"></span>
                         </div>
@@ -965,9 +765,9 @@
                         </div>
                         <div class="flex items-center justify-between pt-2 border-t border-slate-800 text-white font-black">
                             <span class="text-xs uppercase tracking-wider text-amber-300">Total Invoice Amount:</span>
-                            <span class="text-base text-amber-400 font-mono" x-text="'₹' + getTotalAmount().toLocaleString('en-IN', {maximumFractionDigits: 0})"></span>
+                            <span class="text-base text-amber-400 font-mono" x-text="'₹' + getTotalAmount().toLocaleString('en-IN', {maximumFractionDigits: 2})"></span>
                         </div>
-                        <!-- PO Advance Manual Adjustment Section -->
+
                         <div x-show="getAvailableAdvance() > 0" class="pt-3 border-t border-slate-800/80 space-y-2.5">
                             <div class="flex items-center justify-between">
                                 <span class="flex items-center gap-1.5 font-bold text-[#D7FF53]">
@@ -979,73 +779,41 @@
                                 </span>
                             </div>
 
-                            <!-- Preset Mode Toggle Buttons -->
                             <div class="grid grid-cols-3 gap-1.5 bg-slate-950/70 p-1 rounded-xl border border-slate-800">
-                                <button
-                                    type="button"
-                                    @click="setAdvanceMode('FULL')"
-                                    class="py-1 px-2 rounded-lg font-bold text-[11px] transition-all cursor-pointer flex items-center justify-center gap-1"
-                                    :class="advanceMode === 'FULL' ? 'bg-[#D7FF53] text-[#091315] shadow-xs' : 'text-slate-400 hover:text-white hover:bg-slate-800/60'"
-                                >
+                                <button type="button" @click="setAdvanceMode('FULL')" class="py-1 px-2 rounded-lg font-bold text-[11px] transition-all cursor-pointer flex items-center justify-center gap-1" :class="advanceMode === 'FULL' ? 'bg-[#D7FF53] text-[#091315] shadow-xs' : 'text-slate-400 hover:text-white hover:bg-slate-800/60'">
                                     <span>Full (100%)</span>
                                 </button>
-                                <button
-                                    type="button"
-                                    @click="setAdvanceMode('PROPORTIONAL')"
-                                    class="py-1 px-2 rounded-lg font-bold text-[11px] transition-all cursor-pointer flex items-center justify-center gap-1"
-                                    :class="advanceMode === 'PROPORTIONAL' ? 'bg-[#D7FF53] text-[#091315] shadow-xs' : 'text-slate-400 hover:text-white hover:bg-slate-800/60'"
-                                    title="Deduct advance proportional to partial shipment quantity/amount"
-                                >
+                                <button type="button" @click="setAdvanceMode('PROPORTIONAL')" class="py-1 px-2 rounded-lg font-bold text-[11px] transition-all cursor-pointer flex items-center justify-center gap-1" :class="advanceMode === 'PROPORTIONAL' ? 'bg-[#D7FF53] text-[#091315] shadow-xs' : 'text-slate-400 hover:text-white hover:bg-slate-800/60'">
                                     <span>⚖️ Proportional</span>
                                 </button>
-                                <button
-                                    type="button"
-                                    @click="setAdvanceMode('NONE')"
-                                    class="py-1 px-2 rounded-lg font-bold text-[11px] transition-all cursor-pointer flex items-center justify-center gap-1"
-                                    :class="advanceMode === 'NONE' ? 'bg-[#D7FF53] text-[#091315] shadow-xs' : 'text-slate-400 hover:text-white hover:bg-slate-800/60'"
-                                    title="Do not deduct advance on this invoice (reserve 100% for future shipments)"
-                                >
+                                <button type="button" @click="setAdvanceMode('NONE')" class="py-1 px-2 rounded-lg font-bold text-[11px] transition-all cursor-pointer flex items-center justify-center gap-1" :class="advanceMode === 'NONE' ? 'bg-[#D7FF53] text-[#091315] shadow-xs' : 'text-slate-400 hover:text-white hover:bg-slate-800/60'">
                                     <span>None (₹0)</span>
                                 </button>
                             </div>
 
-                            <!-- Editable Custom Amount Field & Calculation Strip -->
                             <div class="bg-slate-950/60 p-2.5 rounded-xl border border-slate-800 space-y-2">
                                 <div class="flex items-center justify-between gap-3">
                                     <label class="text-[11px] text-slate-300 font-medium">Advance to Deduct (₹):</label>
                                     <div class="relative w-36 sm:w-44">
                                         <span class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold font-mono">₹</span>
-                                        <input
-                                            type="number"
-                                            step="1"
-                                            min="0"
-                                            :max="Math.min(getTotalAmount(), getAvailableAdvance())"
-                                            x-model="manualAdvanceAmount"
-                                            @input="advanceMode = 'CUSTOM'; calculateDueDate();"
-                                            placeholder="0"
-                                            class="w-full pl-6 pr-2.5 py-1 bg-slate-900 border border-slate-700 rounded-lg text-right font-mono font-bold text-xs text-[#D7FF53] focus:border-[#D7FF53] focus:ring-1 focus:ring-[#D7FF53] outline-hidden"
-                                        >
+                                        <input type="number" step="1" min="0" :max="Math.min(getTotalAmount(), getAvailableAdvance())" x-model="manualAdvanceAmount" @input="advanceMode = 'CUSTOM'; calculateDueDate();" placeholder="0" class="w-full pl-6 pr-2.5 py-1 bg-slate-900 border border-slate-700 rounded-lg text-right font-mono font-bold text-xs text-[#D7FF53] focus:border-[#D7FF53] focus:ring-1 focus:ring-[#D7FF53] outline-hidden">
                                     </div>
                                 </div>
 
-                                <!-- Real-time Remaining Advance Notice -->
                                 <div class="flex items-center justify-between text-[10px] text-slate-400 pt-1.5 border-t border-slate-800/60 font-mono">
                                     <span>Remaining PO Advance for next invoices:</span>
                                     <span class="font-bold text-slate-200" x-text="'₹' + Number(getRemainingPoAdvance()).toLocaleString('en-IN')"></span>
                                 </div>
                             </div>
 
-                            <!-- Hidden Form Input that sends the finalized deduction amount -->
                             <input type="hidden" name="advance_deduction_amount" :value="getAppliedAdvance()">
 
-                            <!-- Summary Lines -->
                             <div class="flex items-center justify-between text-[#D7FF53] pt-1">
                                 <span class="font-semibold">Less Advance Deducted:</span>
                                 <span class="font-bold font-mono text-[#D7FF53]" x-text="'- ₹' + Number(getAppliedAdvance()).toLocaleString('en-IN', {maximumFractionDigits: 0})"></span>
                             </div>
                         </div>
 
-                        <!-- Net Balance Due -->
                         <div x-show="getAvailableAdvance() > 0" class="flex items-center justify-between pt-1 border-t border-slate-800 text-emerald-400 font-black">
                             <span class="text-xs uppercase tracking-wider">Net Balance Due on Invoice:</span>
                             <span class="text-base font-mono" x-text="'₹' + Number(getNetBalanceDue()).toLocaleString('en-IN', {maximumFractionDigits: 0})"></span>
@@ -1054,41 +822,34 @@
 
                     <div>
                         <label class="block font-bold text-slate-700 mb-1">Invoice Notes / Bank Account Details</label>
-                        <textarea name="notes" rows="2" placeholder="e.g. Bank: HDFC Bank, Mahuva Branch • A/c No: 50200012345678 • IFSC: HDFC0000123" class="w-full p-2.5 border border-slate-300 rounded-xl text-xs"></textarea>
+                        <textarea name="notes" rows="2" placeholder="e.g. Bank: HDFC Bank • A/c No: ... • IFSC: ..." class="w-full p-2.5 border border-slate-300 rounded-xl text-xs">{{ old('notes') }}</textarea>
                     </div>
 
-                    <!-- Supporting Invoice Document Upload Section -->
                     <div class="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
                         <div class="flex items-center justify-between">
                             <label class="block font-bold text-slate-700 text-xs">
-                                📎 Supporting Invoice Document <span class="text-slate-400 font-normal">(Optional — e.g. Scanned signed invoice, E-Way Bill, Delivery Challan)</span>
+                                📎 Supporting Invoice Document <span class="text-slate-400 font-normal">(Optional)</span>
                             </label>
                             <span class="text-[10px] text-slate-500 font-mono">PDF, JPG, PNG up to 25MB</span>
                         </div>
                         <div class="relative border-2 border-dashed border-slate-300 hover:border-slate-400 rounded-xl p-3 text-center transition-colors bg-white">
-                            <input
-                                type="file"
-                                name="invoice_document"
-                                accept=".pdf,.jpg,.jpeg,.png,.webp"
-                                @change="selectedInvFile = $event.target.files[0] ? $event.target.files[0].name : null"
-                                class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                            >
+                            <input type="file" name="invoice_document" accept=".pdf,.jpg,.jpeg,.png,.webp" @change="selectedInvFile = $event.target.files[0] ? $event.target.files[0].name : null" class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
                             <div class="flex items-center justify-center gap-2 text-slate-600">
                                 <span class="text-base">📄</span>
                                 <span class="text-xs font-semibold" x-text="selectedInvFile ? selectedInvFile : 'Click or drag supporting invoice / e-way bill document here'"></span>
                             </div>
                         </div>
-                        <p class="text-[10px] text-slate-400">Note: The official ERP Tax Invoice PDF is generated automatically upon creation and can be downloaded anytime.</p>
                     </div>
 
                     <div class="pt-3 border-t border-neutral-100 flex justify-end gap-2">
                         <button type="button" @click="isNewInvoiceOpen = false" class="px-5 py-2 font-bold text-neutral-600 hover:bg-neutral-100 rounded-full transition-colors cursor-pointer">Cancel</button>
                         <button
                             type="submit"
-                            :disabled="!materialSubtotal || parseFloat(materialSubtotal) <= 0"
-                            class="px-5 py-2 font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] disabled:opacity-50 disabled:cursor-not-allowed rounded-full shadow-2xs border border-[#c8f043] transition-all cursor-pointer"
+                            :disabled="isSubmitting || !materialSubtotal || parseFloat(materialSubtotal) <= 0"
+                            class="px-5 py-2 font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] disabled:opacity-50 disabled:cursor-not-allowed rounded-full shadow-2xs border border-[#c8f043] transition-all cursor-pointer inline-flex items-center gap-1.5"
                         >
-                            Generate Invoice
+                            <span x-show="isSubmitting" class="vertix-submit-spinner"></span>
+                            <span x-text="isSubmitting ? 'Generating...' : 'Generate Invoice'"></span>
                         </button>
                     </div>
                 </form>
@@ -1096,7 +857,7 @@
         </div>
     </template>
 
-    <!-- Edit Tax Invoice Modal (Only for Unsettled Invoices) -->
+    <!-- 8. Edit Tax Invoice Modal (Fixed material_subtotal + 0% GST + other_charges) -->
     <template x-teleport="body">
         <div x-show="isEditModalOpen" x-cloak class="fixed inset-0 z-[100] bg-black/60 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
             <div @click.outside="isEditModalOpen = false" class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-neutral-200/80 w-full max-w-xl overflow-hidden max-h-[90vh] flex flex-col" x-data="editInvoiceForm()">
@@ -1110,13 +871,13 @@
                             <p class="text-[11px] text-[#D7FF53] font-mono" x-text="'Editing: ' + (editInvoice.invoice_number || '')"></p>
                         </div>
                     </div>
-                    <button @click="isEditModalOpen = false" class="text-neutral-400 hover:text-white cursor-pointer transition-colors">✕</button>
+                    <button type="button" @click="isEditModalOpen = false" class="text-neutral-400 hover:text-white cursor-pointer transition-colors">✕</button>
                 </div>
 
-                <form :action="'/invoices/' + editInvoice.id + '/update'" method="POST" class="p-5 space-y-4 text-xs overflow-y-auto flex-1">
+                <form :action="'/invoices/' + editInvoice.public_id + '/update'" method="POST" class="p-5 space-y-4 text-xs overflow-y-auto flex-1" x-data="vertixFormSubmit()" @submit="onSubmit($event)">
                     @csrf
 
-                    <div class="grid grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <label class="block font-bold text-neutral-700 mb-1">Customer Account</label>
                             <input type="text" :value="editInvoice.customer?.company_name" class="w-full px-3 py-2 border border-neutral-200 bg-neutral-100 rounded-xl font-bold" readonly>
@@ -1127,7 +888,7 @@
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <label class="block font-bold text-neutral-700 mb-1">Invoice Date *</label>
                             <input type="date" name="invoice_date" x-model="editInvoiceDate" @change="onEditInvoiceDateChange()" @input="onEditInvoiceDateChange()" class="w-full px-3 py-2 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-[#091315] focus:outline-hidden" required>
@@ -1135,45 +896,44 @@
                         <div>
                             <div class="flex items-center justify-between mb-1">
                                 <label class="block font-bold text-neutral-700">Payment Due Date *</label>
-                                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded text-neutral-800 bg-neutral-100 border border-neutral-200" x-text="'Client Terms: ' + (editCustomerCreditDays !== undefined ? editCustomerCreditDays : (editInvoice.customer?.payment_terms_days ?? 30)) + 'D Credit'"></span>
+                                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded text-neutral-800 bg-neutral-100 border border-neutral-200" x-text="'Client Terms: ' + editCustomerCreditDays + 'D Credit'"></span>
                             </div>
                             <input type="date" name="due_date" x-model="editDueDate" class="w-full px-3 py-2 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-[#091315] focus:outline-hidden" required>
-                            <!-- Quick Credit Terms Preset Chips for Edit -->
                             <div class="flex items-center gap-1 mt-1.5 overflow-x-auto py-0.5">
-                                <button type="button" @click="applyEditPresetDays(0)" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-neutral-100 hover:bg-neutral-200 text-neutral-700 border-neutral-200 cursor-pointer" title="0 Days / Immediate">0D Adv</button>
-                                <button type="button" @click="applyEditPresetDays(15)" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-neutral-100 hover:bg-neutral-200 text-neutral-700 border-neutral-200 cursor-pointer" title="15 Days Credit">15D</button>
-                                <button type="button" @click="applyEditPresetDays(30)" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-neutral-100 hover:bg-neutral-200 text-neutral-700 border-neutral-200 cursor-pointer" title="30 Days Credit">30D</button>
-                                <button type="button" @click="applyEditPresetDays(45)" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-neutral-100 hover:bg-neutral-200 text-neutral-700 border-neutral-200 cursor-pointer" title="45 Days Credit">45D</button>
-                                <button type="button" @click="applyEditPresetDays(60)" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-neutral-100 hover:bg-neutral-200 text-neutral-700 border-neutral-200 cursor-pointer" title="60 Days Credit">60D</button>
-                                <button type="button" @click="onEditInvoiceDateChange()" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200 cursor-pointer" title="Reset to Client Agreed Terms">Client Terms</button>
+                                <button type="button" @click="applyEditPresetDays(0)" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-neutral-100 hover:bg-neutral-200 text-neutral-700 border-neutral-200 cursor-pointer">0D Adv</button>
+                                <button type="button" @click="applyEditPresetDays(15)" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-neutral-100 hover:bg-neutral-200 text-neutral-700 border-neutral-200 cursor-pointer">15D</button>
+                                <button type="button" @click="applyEditPresetDays(30)" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-neutral-100 hover:bg-neutral-200 text-neutral-700 border-neutral-200 cursor-pointer">30D</button>
+                                <button type="button" @click="applyEditPresetDays(45)" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-neutral-100 hover:bg-neutral-200 text-neutral-700 border-neutral-200 cursor-pointer">45D</button>
+                                <button type="button" @click="applyEditPresetDays(60)" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-neutral-100 hover:bg-neutral-200 text-neutral-700 border-neutral-200 cursor-pointer">60D</button>
+                                <button type="button" @click="onEditInvoiceDateChange()" class="px-1.5 py-0.5 rounded text-[10px] font-semibold border bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200 cursor-pointer">Client Terms</button>
                             </div>
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
-                            <label class="block font-bold text-neutral-700 mb-1">Subtotal / Taxable Base (₹) *</label>
-                            <input type="number" step="0.5" name="subtotal_amount" x-model="editSubtotal" class="w-full px-3 py-2 border border-neutral-200 rounded-xl font-bold focus:ring-2 focus:ring-[#091315] focus:outline-hidden" required>
+                            <label class="block font-bold text-neutral-700 mb-1">Material Subtotal (₹) *</label>
+                            <input type="number" step="0.01" min="0.01" name="material_subtotal" x-model="editSubtotal" class="w-full px-3 py-2 border border-neutral-200 rounded-xl font-bold focus:ring-2 focus:ring-[#091315] focus:outline-hidden" required>
                         </div>
                         <div>
                             <label class="block font-bold text-neutral-700 mb-1">GST Tax Rate</label>
                             <select name="gst_rate" x-model="editGstRate" class="w-full px-3 py-2 border border-neutral-200 bg-white rounded-xl font-bold focus:ring-2 focus:ring-[#091315] focus:outline-hidden">
                                 <option value="0">0% (Exempt)</option>
-                                <option value="5">5% (Dehydrated Spices)</option>
+                                <option value="5">5% (Standard)</option>
                                 <option value="12">12%</option>
                                 <option value="18">18%</option>
                             </select>
                         </div>
                     </div>
 
-                    <div class="grid grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div>
                             <label class="block font-bold text-neutral-700 mb-1">Freight (₹)</label>
-                            <input type="number" step="0.5" name="freight_amount" x-model="editFreight" class="w-full px-3 py-2 border border-neutral-200 rounded-xl font-bold focus:ring-2 focus:ring-[#091315] focus:outline-hidden">
+                            <input type="number" step="0.01" min="0" name="freight_amount" x-model="editFreight" class="w-full px-3 py-2 border border-neutral-200 rounded-xl font-bold focus:ring-2 focus:ring-[#091315] focus:outline-hidden">
                         </div>
                         <div>
                             <label class="block font-bold text-neutral-700 mb-1">Other Charges (₹)</label>
-                            <input type="number" step="0.5" name="other_charges" x-model="editOtherCharges" class="w-full px-3 py-2 border border-neutral-200 rounded-xl font-bold focus:ring-2 focus:ring-[#091315] focus:outline-hidden">
+                            <input type="number" step="0.01" min="0" name="other_charges" x-model="editOtherCharges" class="w-full px-3 py-2 border border-neutral-200 rounded-xl font-bold focus:ring-2 focus:ring-[#091315] focus:outline-hidden">
                         </div>
                     </div>
 
@@ -1182,28 +942,34 @@
                         <textarea name="notes" x-model="editInvoice.notes" rows="2" class="w-full p-2.5 border border-neutral-200 rounded-xl focus:ring-2 focus:ring-[#091315] focus:outline-hidden"></textarea>
                     </div>
 
-                    <!-- Live Breakdown Preview -->
                     <div class="p-3.5 bg-[#091315] rounded-2xl text-xs space-y-1">
                         <div class="flex items-center justify-between text-neutral-400">
-                            <span>GST Amount (<span x-text="editGstRate || 0"></span>%):</span>
+                            <span>Taxable Base:</span>
+                            <span class="font-bold text-white font-mono" x-text="'₹' + getEditTaxableSubtotal().toLocaleString('en-IN', {maximumFractionDigits: 2})"></span>
+                        </div>
+                        <div class="flex items-center justify-between text-neutral-400">
+                            <span>GST Amount (<span x-text="editGstRate"></span>%):</span>
                             <span class="font-bold text-white font-mono" x-text="'₹' + getEditGstAmount().toLocaleString('en-IN', {maximumFractionDigits: 2})"></span>
                         </div>
                         <div class="flex items-center justify-between pt-2 border-t border-neutral-800 text-white font-black">
                             <span class="text-xs uppercase tracking-wider text-[#D7FF53]">Updated Total Invoice Value:</span>
-                            <span class="text-base text-[#D7FF53] font-mono" x-text="'₹' + getEditTotalAmount().toLocaleString('en-IN', {maximumFractionDigits: 0})"></span>
+                            <span class="text-base text-[#D7FF53] font-mono" x-text="'₹' + getEditTotalAmount().toLocaleString('en-IN', {maximumFractionDigits: 2})"></span>
                         </div>
                     </div>
 
                     <div class="pt-3 border-t border-neutral-100 flex justify-end gap-2">
                         <button type="button" @click="isEditModalOpen = false" class="px-5 py-2 font-bold text-neutral-600 hover:bg-neutral-100 rounded-full transition-colors cursor-pointer">Cancel</button>
-                        <button type="submit" class="px-5 py-2 font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] rounded-full shadow-2xs border border-[#c8f043] transition-all cursor-pointer">Save Changes</button>
+                        <button type="submit" :disabled="isSubmitting" class="px-5 py-2 font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] rounded-full shadow-2xs border border-[#c8f043] transition-all cursor-pointer disabled:opacity-60 inline-flex items-center gap-1.5">
+                            <span x-show="isSubmitting" class="vertix-submit-spinner"></span>
+                            <span x-text="isSubmitting ? 'Saving...' : 'Save Changes'"></span>
+                        </button>
                     </div>
                 </form>
             </div>
         </div>
     </template>
 
-    <!-- Payment Receipt Modal -->
+    <!-- 9. Payment Receipt Modal -->
     <template x-teleport="body">
         <div x-show="isNewReceiptOpen" x-cloak class="fixed inset-0 z-[100] bg-black/60 backdrop-blur-md flex items-center justify-center p-2 sm:p-4">
             <div @click.outside="isNewReceiptOpen = false" class="bg-white rounded-2xl sm:rounded-3xl shadow-2xl border border-neutral-200/80 w-full max-w-lg overflow-hidden flex flex-col max-h-[92vh]" x-data="receiptModalForm()">
@@ -1217,10 +983,10 @@
                             <p class="text-[11px] text-[#D7FF53] font-mono">Settles invoice & deducts customer outstanding</p>
                         </div>
                     </div>
-                    <button @click="isNewReceiptOpen = false" class="text-neutral-400 hover:text-white cursor-pointer transition-colors">✕</button>
+                    <button type="button" @click="isNewReceiptOpen = false" class="text-neutral-400 hover:text-white cursor-pointer transition-colors">✕</button>
                 </div>
 
-                @if($invoices->filter(fn($i) => $i->adjusted_balance_due > 0)->isEmpty())
+                @if($unpaidInvoices->isEmpty())
                     <div class="p-8 text-center space-y-3 text-xs">
                         <div class="w-12 h-12 rounded-full bg-neutral-100 text-neutral-800 flex items-center justify-center text-xl mx-auto font-black">
                             ✓
@@ -1229,14 +995,14 @@
                         <p class="text-neutral-500">There are no outstanding invoices awaiting payment.</p>
                     </div>
                 @else
-                    <form action="{{ route('invoices.receipt') }}" method="POST" class="p-4 sm:p-5 space-y-3 text-xs overflow-y-auto flex-1">
+                    <form action="{{ route('invoices.receipt') }}" method="POST" class="p-4 sm:p-5 space-y-3 text-xs overflow-y-auto flex-1" x-data="vertixFormSubmit()" @submit="onSubmit($event)">
                         @csrf
                         <div>
                             <label class="block font-bold text-neutral-700 mb-1">Select Invoice to Settle *</label>
-                            <select name="invoice_id" x-model="selectedInvoiceId" @change="onInvoiceChange()" class="w-full px-3 py-2 border border-neutral-200 bg-white rounded-xl focus:ring-2 focus:ring-[#091315] focus:outline-hidden font-mono text-xs" required>
-                                @foreach($invoices->filter(fn($i) => $i->adjusted_balance_due > 0) as $inv)
+                            <select name="invoice_id" x-model="selectedInvoicePublicId" @change="onInvoiceChange()" class="w-full px-3 py-2 border border-neutral-200 bg-white rounded-xl focus:ring-2 focus:ring-[#091315] focus:outline-hidden font-mono text-xs" required>
+                                @foreach($unpaidInvoices as $inv)
                                     <option
-                                        value="{{ $inv->id }}"
+                                        value="{{ $inv->public_id }}"
                                         data-balance="{{ $inv->adjusted_balance_due }}"
                                         data-original="{{ $inv->total_amount }}"
                                         data-debit="{{ $inv->total_debited_amount }}"
@@ -1244,13 +1010,12 @@
                                         data-adjusted="{{ $inv->adjusted_total_amount }}"
                                         data-received="{{ $inv->amount_received }}"
                                     >
-                                        {{ $inv->invoice_number }} · {{ $inv->customer->company_name }} (Receivable: {{ formatINR($inv->adjusted_balance_due) }})
+                                        {{ $inv->invoice_number }} · {{ $inv->customer?->company_name ?? 'Client' }} (Receivable: {{ formatINR($inv->adjusted_balance_due) }})
                                     </option>
                                 @endforeach
                             </select>
                         </div>
 
-                        <!-- Financial Breakdown Card -->
                         <div class="p-3 bg-[#F5F6F8] rounded-2xl border border-neutral-200/80 space-y-1.5 font-mono text-[11px]" x-show="selectedInvoiceBreakdown">
                             <div class="flex items-center justify-between text-neutral-600 font-bold">
                                 <span>Original Invoice</span>
@@ -1288,16 +1053,7 @@
                                     <label class="block font-bold text-neutral-700">Amount Received (₹) *</label>
                                     <span class="text-[10px] text-[#091315] font-bold" x-text="'Max: ₹' + Number(currentBalance).toLocaleString('en-IN')"></span>
                                 </div>
-                                <input
-                                    type="number"
-                                    step="1"
-                                    name="amount_received"
-                                    :max="currentBalance"
-                                    x-model="receiptAmount"
-                                    placeholder="e.g. 646500"
-                                    class="w-full px-3 py-2 border border-neutral-200 rounded-xl font-bold focus:ring-2 focus:ring-[#091315] focus:outline-hidden"
-                                    required
-                                >
+                                <input type="number" step="0.01" name="amount_received" :max="currentBalance" x-model="receiptAmount" placeholder="e.g. 646500" class="w-full px-3 py-2 border border-neutral-200 rounded-xl font-bold focus:ring-2 focus:ring-[#091315] focus:outline-hidden" required>
                             </div>
                             <div>
                                 <label class="block font-bold text-neutral-700 mb-1">Payment Date *</label>
@@ -1305,7 +1061,6 @@
                             </div>
                         </div>
 
-                        <!-- Warning if receipt exceeds balance -->
                         <div x-show="parseFloat(receiptAmount) > parseFloat(currentBalance)" class="p-2.5 bg-rose-50 border border-rose-200 rounded-xl text-[11px] text-rose-700 font-bold flex items-center gap-1.5">
                             <span>⚠️ Amount received exceeds the invoice balance of ₹<span x-text="Number(currentBalance).toLocaleString('en-IN')"></span>.</span>
                         </div>
@@ -1335,10 +1090,11 @@
                             <button type="button" @click="isNewReceiptOpen = false" class="px-5 py-2 font-bold text-neutral-600 hover:bg-neutral-100 rounded-full transition-colors cursor-pointer">Cancel</button>
                             <button
                                 type="submit"
-                                :disabled="parseFloat(receiptAmount) > parseFloat(currentBalance) || !receiptAmount"
-                                class="px-5 py-2 font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] disabled:opacity-50 disabled:cursor-not-allowed rounded-full shadow-2xs border border-[#c8f043] transition-all cursor-pointer"
+                                :disabled="isSubmitting || parseFloat(receiptAmount) > parseFloat(currentBalance) || !receiptAmount"
+                                class="px-5 py-2 font-extrabold text-[#091315] bg-[#D7FF53] hover:bg-[#c8f043] disabled:opacity-50 disabled:cursor-not-allowed rounded-full shadow-2xs border border-[#c8f043] transition-all cursor-pointer inline-flex items-center gap-1.5"
                             >
-                                Save Receipt & Settle
+                                <span x-show="isSubmitting" class="vertix-submit-spinner"></span>
+                                <span x-text="isSubmitting ? 'Saving...' : 'Save Receipt & Settle'"></span>
                             </button>
                         </div>
                     </form>
@@ -1351,16 +1107,7 @@
 <script>
     function invoicesPageApp() {
         return {
-            viewMode: (function() {
-                try {
-                    return localStorage.getItem('invoices_view_mode') || 'table';
-                } catch (e) {
-                    return 'table';
-                }
-            })(),
-            filterStatus: 'ALL',
-            searchQuery: '',
-            isNewInvoiceOpen: false,
+            isNewInvoiceOpen: {{ $errors->any() ? 'true' : 'false' }},
             isNewReceiptOpen: false,
             isEditModalOpen: false,
             editInvoice: {},
@@ -1368,44 +1115,23 @@
             editDueDate: '',
             editSubtotal: '',
             editFreight: '',
-            editOtherCharges: '',
+            editOtherCharges: 0,
             editGstRate: 5.0,
             editCustomerCreditDays: 30,
-
-            setViewMode(mode) {
-                this.viewMode = mode;
-                try {
-                    localStorage.setItem('invoices_view_mode', mode);
-                } catch (e) {}
-            },
-
-            matchesFilter(status, isOverdue, searchHaystack) {
-                const isSettled = (status === 'PAID' || status === 'SETTLED');
-                if (this.filterStatus === 'UNPAID' && isSettled) return false;
-                if (this.filterStatus === 'OVERDUE' && (!isOverdue || isSettled)) return false;
-                if (this.filterStatus === 'PAID' && !isSettled) return false;
-
-                if (this.searchQuery && this.searchQuery.trim() !== '') {
-                    const q = this.searchQuery.toLowerCase().trim();
-                    return (searchHaystack || '').toLowerCase().includes(q);
-                }
-
-                return true;
-            },
 
             openNewInvoiceModal() {
                 this.isNewInvoiceOpen = true;
             },
 
-            openReceiptModal(invoiceId, balance) {
+            openReceiptModal(invoicePublicId, balance) {
                 this.isNewReceiptOpen = true;
                 this.$nextTick(() => {
                     window.dispatchEvent(new CustomEvent('set-receipt-invoice', {
-                        detail: { invoiceId: invoiceId, balance: balance }
+                        detail: { invoicePublicId: invoicePublicId, balance: balance }
                     }));
                     const select = document.querySelector('select[name="invoice_id"]');
-                    if (select && invoiceId) {
-                        select.value = invoiceId;
+                    if (select && invoicePublicId) {
+                        select.value = invoicePublicId;
                         select.dispatchEvent(new Event('change'));
                     }
                 });
@@ -1413,13 +1139,15 @@
 
             openEditModal(invoice, gstRate) {
                 this.editInvoice = invoice;
-                this.editCustomerCreditDays = (invoice.customer && invoice.customer.payment_terms_days !== undefined && invoice.customer.payment_terms_days !== null) ? parseInt(invoice.customer.payment_terms_days, 10) : 30;
+                this.editCustomerCreditDays = (invoice.customer && invoice.customer.payment_terms_days !== undefined && invoice.customer.payment_terms_days !== null)
+                    ? parseInt(invoice.customer.payment_terms_days, 10)
+                    : 30;
                 this.editInvoiceDate = formatInputDate(invoice.invoice_date_formatted || invoice.invoice_date) || '{{ date("Y-m-d") }}';
                 this.editDueDate = formatInputDate(invoice.due_date_formatted || invoice.due_date) || '{{ date("Y-m-d") }}';
-                this.editSubtotal = invoice.material_subtotal > 0 ? invoice.material_subtotal : invoice.subtotal;
-                this.editFreight = invoice.freight_amount || 0;
-                this.editOtherCharges = 0;
-                this.editGstRate = gstRate || 5.0;
+                this.editSubtotal = Number(invoice.material_subtotal) > 0 ? Number(invoice.material_subtotal) : Number(invoice.subtotal);
+                this.editFreight = Number(invoice.freight_amount ?? 0);
+                this.editOtherCharges = Number(invoice.other_charges ?? 0);
+                this.editGstRate = (gstRate !== null && gstRate !== undefined && gstRate !== '') ? Number(gstRate) : 5.0;
                 this.isEditModalOpen = true;
             }
         }
@@ -1444,7 +1172,7 @@
             },
             getEditGstAmount() {
                 const taxable = this.getEditTaxableSubtotal();
-                const rate = parseFloat(this.editGstRate) || 0;
+                const rate = (this.editGstRate !== '' && this.editGstRate !== null && this.editGstRate !== undefined) ? parseFloat(this.editGstRate) : 0;
                 return taxable * (rate / 100);
             },
             getEditTotalAmount() {
@@ -1457,7 +1185,7 @@
         const shipmentDataList = @js($shipmentOptions);
         const customerOrdersMap = @js($customerOrdersData ?? []);
         const customersMap = @js($customersMap ?? []);
-        const firstProdId = '{{ $products->first()?->id ?? "" }}';
+        const firstProdPublicId = '{{ $products->first()?->public_id ?? "" }}';
         const firstProdRate = {{ $products->first()?->standard_rate ?? 120 }};
         const initialInvoiceDate = '{{ date('Y-m-d') }}';
 
@@ -1465,8 +1193,8 @@
             shipmentList: shipmentDataList,
             customerOrdersMap: customerOrdersMap,
             customersMap: customersMap,
-            selectedCustomerId: '{{ $customers->first()?->id ?? "" }}',
-            selectedShipmentId: '',
+            selectedCustomerPublicId: '{{ $customers->first()?->public_id ?? "" }}',
+            selectedShipmentPublicId: '',
             selectedShipment: null,
             shipmentItems: [],
             selectedInvFile: null,
@@ -1475,7 +1203,7 @@
             activeCreditDays: 30,
             creditTermsReason: '',
             directItems: [
-                { product_id: firstProdId, order_id: '', quantity: 5000, rate: firstProdRate }
+                { product_public_id: firstProdPublicId, order_public_id: '', quantity: 5000, rate: firstProdRate }
             ],
             detectedPoNumbers: [],
             materialSubtotal: 0,
@@ -1487,29 +1215,27 @@
             advanceMode: 'FULL',
 
             init() {
-                // Initialize default subtotal for direct items
                 this.recalculateDirectTotals();
                 this.calculateDueDate();
             },
 
             getAvailableShipments() {
-                if (!this.selectedCustomerId) {
+                if (!this.selectedCustomerPublicId) {
                     return this.shipmentList;
                 }
-                return this.shipmentList.filter(s => String(s.customer_id) === String(this.selectedCustomerId));
+                return this.shipmentList.filter(s => String(s.customer_public_id) === String(this.selectedCustomerPublicId));
             },
 
             getCustomerOrders() {
-                if (!this.selectedCustomerId) return [];
-                return this.customerOrdersMap[this.selectedCustomerId] || [];
+                if (!this.selectedCustomerPublicId) return [];
+                return this.customerOrdersMap[this.selectedCustomerPublicId] || [];
             },
 
             onCustomerChange() {
                 this.manualAdvanceAmount = null;
                 this.advanceMode = 'FULL';
-                // If the selected shipment doesn't belong to this customer, reset shipment
-                if (this.selectedShipment && String(this.selectedShipment.customer_id) !== String(this.selectedCustomerId)) {
-                    this.selectedShipmentId = '';
+                if (this.selectedShipment && String(this.selectedShipment.customer_public_id) !== String(this.selectedCustomerPublicId)) {
+                    this.selectedShipmentPublicId = '';
                     this.selectedShipment = null;
                     this.shipmentItems = [];
                     this.detectedPoNumbers = [];
@@ -1522,7 +1248,7 @@
             onShipmentChange() {
                 this.manualAdvanceAmount = null;
                 this.advanceMode = 'FULL';
-                if (!this.selectedShipmentId) {
+                if (!this.selectedShipmentPublicId) {
                     this.selectedShipment = null;
                     this.shipmentItems = [];
                     this.detectedPoNumbers = [];
@@ -1533,19 +1259,12 @@
                     return;
                 }
 
-                const found = this.shipmentList.find(s => s.id == this.selectedShipmentId);
+                const found = this.shipmentList.find(s => s.public_id === this.selectedShipmentPublicId);
                 if (found) {
                     this.selectedShipment = found;
-                    this.selectedCustomerId = found.customer_id;
+                    this.selectedCustomerPublicId = found.customer_public_id;
                     this.freightMode = found.freight_payment_type;
-
-                    if (found.freight_payment_type === 'PAID' && found.freight_amount > 0) {
-                        this.freightAmount = found.freight_amount;
-                    } else {
-                        this.freightAmount = '';
-                    }
-
-                    // Clone items with default selection
+                    this.freightAmount = (found.freight_payment_type === 'PAID' && found.freight_amount > 0) ? found.freight_amount : '';
                     this.shipmentItems = found.items.map(it => ({
                         ...it,
                         selected: it.remaining_amount > 0,
@@ -1578,11 +1297,10 @@
                 return this.shipmentItems.filter(it => it.selected && it.remaining_amount > 0).length;
             },
 
-            // Direct line items methods
             addDirectItemRow() {
                 this.directItems.push({
-                    product_id: firstProdId,
-                    order_id: '',
+                    product_public_id: firstProdPublicId,
+                    order_public_id: '',
                     quantity: 1000,
                     rate: firstProdRate
                 });
@@ -1605,7 +1323,7 @@
             },
 
             recalculateDirectTotals() {
-                if (this.selectedShipment) return; // In shipment mode, recalculateFromShipmentItems handles this
+                if (this.selectedShipment) return;
                 let total = 0;
                 this.directItems.forEach(it => {
                     const q = parseFloat(it.quantity) || 0;
@@ -1625,7 +1343,7 @@
 
             getGstAmount() {
                 const taxable = this.getTaxableSubtotal();
-                const rate = parseFloat(this.gstRate) || 0;
+                const rate = (this.gstRate !== '' && this.gstRate !== null && this.gstRate !== undefined) ? parseFloat(this.gstRate) : 0;
                 return taxable * (rate / 100);
             },
 
@@ -1641,9 +1359,9 @@
                 const countedOrders = new Set();
                 const ordersList = this.getCustomerOrders();
                 this.directItems.forEach(it => {
-                    if (it.order_id && !countedOrders.has(it.order_id)) {
-                        countedOrders.add(it.order_id);
-                        const ord = ordersList.find(o => String(o.id) === String(it.order_id));
+                    if (it.order_public_id && !countedOrders.has(it.order_public_id)) {
+                        countedOrders.add(it.order_public_id);
+                        const ord = ordersList.find(o => String(o.public_id) === String(it.order_public_id));
                         if (ord) {
                             total += (parseFloat(ord.unadjusted_advance) || 0);
                         }
@@ -1670,12 +1388,11 @@
                     }
                 }
 
-                // If direct items mode
                 const ordersList = this.getCustomerOrders();
                 let totalOrderVal = 0;
                 this.directItems.forEach(it => {
-                    if (it.order_id) {
-                        const ord = ordersList.find(o => String(o.id) === String(it.order_id));
+                    if (it.order_public_id) {
+                        const ord = ordersList.find(o => String(o.public_id) === String(it.order_public_id));
                         if (ord) totalOrderVal += (parseFloat(ord.total_amount) || 0);
                     }
                 });
@@ -1714,15 +1431,11 @@
             },
 
             getRemainingPoAdvance() {
-                const avail = this.getAvailableAdvance();
-                const applied = this.getAppliedAdvance();
-                return Math.max(0, avail - applied);
+                return Math.max(0, this.getAvailableAdvance() - this.getAppliedAdvance());
             },
 
             getNetBalanceDue() {
-                const total = this.getTotalAmount();
-                const applied = this.getAppliedAdvance();
-                return Math.max(0, total - applied);
+                return Math.max(0, this.getTotalAmount() - this.getAppliedAdvance());
             },
 
             parseTermsString(term) {
@@ -1752,14 +1465,12 @@
             },
 
             detectCreditDays() {
-                // 1. Advance coverage check: If Net Balance Due is 0 and applied advance > 0
                 const netDue = this.getNetBalanceDue();
                 const appliedAdv = this.getAppliedAdvance();
                 if (netDue <= 0 && appliedAdv > 0) {
                     return { days: 0, reason: '⚡ 100% Advance Settled' };
                 }
 
-                // 2. Check linked shipment or linked PO terms
                 if (this.selectedShipment) {
                     if (this.selectedShipment.order_payment_terms) {
                         const parsed = this.parseTermsString(this.selectedShipment.order_payment_terms);
@@ -1777,8 +1488,8 @@
                 } else {
                     const ordersList = this.getCustomerOrders();
                     for (const it of this.directItems) {
-                        if (it.order_id) {
-                            const ord = ordersList.find(o => String(o.id) === String(it.order_id));
+                        if (it.order_public_id) {
+                            const ord = ordersList.find(o => String(o.public_id) === String(it.order_public_id));
                             if (ord && ord.payment_terms) {
                                 const parsed = this.parseTermsString(ord.payment_terms);
                                 if (parsed !== null) {
@@ -1789,10 +1500,9 @@
                     }
                 }
 
-                // 3. Customer account default credit terms
-                const custId = String(this.selectedCustomerId || '');
-                if (custId && this.customersMap && this.customersMap[custId]) {
-                    const cust = this.customersMap[custId];
+                const custKey = String(this.selectedCustomerPublicId || '');
+                if (custKey && this.customersMap && this.customersMap[custKey]) {
+                    const cust = this.customersMap[custKey];
                     const days = cust.payment_terms_days !== undefined && cust.payment_terms_days !== null ? parseInt(cust.payment_terms_days, 10) : 30;
                     return { days: days, reason: `Client Terms: ${days} Days Credit` };
                 }
@@ -1820,15 +1530,6 @@
                 this.dueDate = window.addDaysToDateString ? window.addDaysToDateString(baseDate, this.activeCreditDays) : baseDate;
             },
 
-            getCustomerCreditDays() {
-                const custId = String(this.selectedCustomerId || '');
-                if (custId && this.customersMap && this.customersMap[custId]) {
-                    const cust = this.customersMap[custId];
-                    return cust.payment_terms_days !== undefined && cust.payment_terms_days !== null ? parseInt(cust.payment_terms_days, 10) : 30;
-                }
-                return 30;
-            },
-
             applyCustomerDefaultDays() {
                 this.calculateDueDate();
             }
@@ -1836,17 +1537,17 @@
     }
 
     function receiptModalForm() {
-        const firstUnpaid = {{ $invoices->filter(fn($i) => $i->adjusted_balance_due > 0)->first()?->adjusted_balance_due ?? 0 }};
+        const firstUnpaid = {{ $unpaidInvoices->first()?->adjusted_balance_due ?? 0 }};
         return {
-            selectedInvoiceId: '{{ $invoices->filter(fn($i) => $i->adjusted_balance_due > 0)->first()?->id ?? "" }}',
+            selectedInvoicePublicId: '{{ $unpaidInvoices->first()?->public_id ?? "" }}',
             currentBalance: firstUnpaid,
             receiptAmount: '',
             selectedInvoiceBreakdown: null,
             init() {
                 this.updateBreakdown();
                 window.addEventListener('set-receipt-invoice', (e) => {
-                    if (e.detail && e.detail.invoiceId) {
-                        this.selectedInvoiceId = String(e.detail.invoiceId);
+                    if (e.detail && e.detail.invoicePublicId) {
+                        this.selectedInvoicePublicId = String(e.detail.invoicePublicId);
                         this.currentBalance = parseFloat(e.detail.balance || 0);
                         this.receiptAmount = '';
                         this.$nextTick(() => {

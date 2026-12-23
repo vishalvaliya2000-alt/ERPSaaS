@@ -4,9 +4,14 @@ namespace App\Http\Controllers;
 
 use App\Models\Product;
 use App\Models\ProductCategory;
+use App\Models\ProductDocument;
+use App\Services\TenantManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class ProductController extends Controller
 {
@@ -209,16 +214,19 @@ class ProductController extends Controller
 
     public function index(Request $request)
     {
-        $category = $request->query('category', 'ALL');
-        $search = $request->query('q', '');
+        Gate::authorize('viewAny', Product::class);
 
-        $query = Product::with(['category', 'orderItems', 'documents'])->orderBy('product_code');
+        $category = (string) $request->query('category', 'ALL');
+        $search = trim((string) $request->query('q', ''));
 
-        if ($category !== 'ALL') {
+        $query = Product::with(['category', 'orderItems', 'documents', 'primaryPhoto'])
+            ->orderBy('product_code');
+
+        if ($category !== 'ALL' && $category !== '') {
             $query->whereHas('category', fn ($q) => $q->where('slug', strtolower($category)));
         }
 
-        if (! empty($search)) {
+        if ($search !== '') {
             $query->where(function ($q) use ($search) {
                 $q->where('product_name', 'like', "%{$search}%")
                     ->orWhere('product_code', 'like', "%{$search}%")
@@ -226,18 +234,27 @@ class ProductController extends Controller
             });
         }
 
-        $products = $query->get();
-        $categories = ProductCategory::all();
+        $products = $query->paginate(12)->withQueryString();
+        $categories = ProductCategory::orderBy('name')->get();
 
         return view('products.index', compact('products', 'categories', 'category', 'search'));
     }
 
-    public function show($id)
+    public function show(Product $product)
     {
-        $product = Product::with(['category', 'documents.createdByUser', 'shares'])->findOrFail($id);
-        $categories = ProductCategory::all();
-        $photos = $product->documents->where('document_type', \App\Models\ProductDocument::TYPE_PHOTO)->sortBy('sort_order')->values();
-        $documents = $product->documents->where('document_type', '!=', \App\Models\ProductDocument::TYPE_PHOTO)->sortBy(fn($d) => [$d->document_type, !$d->is_latest, -$d->id])->values();
+        Gate::authorize('view', $product);
+
+        $product->load(['category', 'primaryPhoto', 'documents.createdByUser', 'shares']);
+        $categories = ProductCategory::orderBy('name')->get();
+        $photos = $product->documents
+            ->where('document_type', ProductDocument::TYPE_PHOTO)
+            ->sortBy('sort_order')
+            ->values();
+        $documents = $product->documents
+            ->where('document_type', '!=', ProductDocument::TYPE_PHOTO)
+            ->sortBy(fn ($d) => [$d->document_type, ! $d->is_latest, -$d->id])
+            ->values();
+
         return view('products.show', compact('product', 'categories', 'photos', 'documents'));
     }
 
@@ -246,10 +263,11 @@ class ProductController extends Controller
      */
     public function hsnLookup(Request $request)
     {
-        $q = strtolower(trim($request->query('q', '')));
+        Gate::authorize('viewAny', Product::class);
 
-        if (empty($q)) {
-            // Return top common dehydration HSN codes by default
+        $q = strtolower(trim((string) $request->query('q', '')));
+
+        if ($q === '') {
             return response()->json([
                 'success' => true,
                 'results' => array_slice(self::$hsnMasterDatabase, 0, 10),
@@ -260,19 +278,16 @@ class ProductController extends Controller
         foreach (self::$hsnMasterDatabase as $item) {
             $score = 0;
 
-            // Direct HSN code match
             if (str_starts_with($item['hsn_code'], $q) || str_starts_with($item['code_short'], $q)) {
                 $score += 50;
             }
 
-            // Keyword match
             foreach ($item['keywords'] as $kw) {
                 if (str_contains($q, $kw) || str_contains($kw, $q)) {
                     $score += 30;
                 }
             }
 
-            // Description match
             if (stripos($item['description'], $q) !== false) {
                 $score += 20;
             }
@@ -284,7 +299,6 @@ class ProductController extends Controller
             }
         }
 
-        // Sort by relevance score
         usort($matches, fn ($a, $b) => $b['score'] <=> $a['score']);
 
         return response()->json([
@@ -297,29 +311,70 @@ class ProductController extends Controller
 
     public function store(Request $request)
     {
+        Gate::authorize('create', Product::class);
+
+        $tenantId = TenantManager::getTenantId();
+
         $validated = $request->validate([
             'product_name' => 'required|string|max:255',
-            'product_code' => 'nullable|string|max:50',
-            'category_id' => 'nullable|exists:product_categories,id',
+            'product_code' => [
+                'nullable',
+                'string',
+                'max:50',
+                Rule::unique('products', 'product_code')->where('tenant_id', $tenantId),
+            ],
+            'category_id' => [
+                'nullable',
+                Rule::exists('product_categories', 'id')->where('tenant_id', $tenantId),
+            ],
             'new_category' => 'nullable|string|max:100',
             'hsn_code' => 'nullable|string|max:30',
             'default_packaging' => 'nullable|string|max:255',
             'packaging' => 'nullable|string|max:255',
             'current_rate_per_kg' => 'nullable|numeric|min:0',
             'standard_rate' => 'nullable|numeric|min:0',
-            'tax_rate_percent' => 'nullable|numeric|min:0',
+            'tax_rate_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'is_active' => 'nullable|boolean',
         ]);
 
-        $code = ! empty($validated['product_code']) ? strtoupper(trim($validated['product_code'])) : $this->generateStandardSku($validated['product_name']);
+        if (! empty($validated['product_code'])) {
+            $code = strtoupper(trim($validated['product_code']));
+        } else {
+            $baseCode = $this->generateStandardSku($validated['product_name']);
+            $code = $baseCode;
+            $suffix = 2;
+            while (Product::where('product_code', $code)->exists()) {
+                $code = "{$baseCode}-{$suffix}";
+                $suffix++;
+            }
+        }
+
         $rate = $validated['current_rate_per_kg'] ?? ($validated['standard_rate'] ?? 0);
         $pack = $validated['default_packaging'] ?? ($validated['packaging'] ?? '20 KGs Two Poly Liner Bags with Laminated Paper Bag');
-        $tax = ! empty($validated['tax_rate_percent']) ? (float) $validated['tax_rate_percent'] : 5.00;
+
+        $hasTaxRate = array_key_exists('tax_rate_percent', $validated)
+            && $validated['tax_rate_percent'] !== null
+            && $validated['tax_rate_percent'] !== '';
+        $tax = $hasTaxRate ? (float) $validated['tax_rate_percent'] : 5.00;
 
         DB::beginTransaction();
         try {
-            // Auto-assign Category if not explicitly provided
             $categoryId = $validated['category_id'] ?? null;
+            if (empty($categoryId) && ! empty($validated['new_category'])) {
+                $customName = trim($validated['new_category']);
+                $customSlug = Str::slug($customName) ?: 'general';
+                $cat = ProductCategory::where('slug', $customSlug)
+                    ->orWhere('name', $customName)
+                    ->first();
+                if (! $cat) {
+                    $cat = ProductCategory::create([
+                        'slug' => $customSlug,
+                        'name' => $customName,
+                    ]);
+                }
+                $categoryId = $cat->id;
+            }
+
             if (empty($categoryId)) {
                 $catSlug = $this->deriveCategorySlug($validated['product_name']);
                 $catName = ucfirst($catSlug).' Products';
@@ -335,7 +390,9 @@ class ProductController extends Controller
                 $categoryId = $cat->id;
             }
 
-            $hsn = $validated['hsn_code'] ?: $this->deriveHsnCode($validated['product_name']);
+            $hsn = ! empty($validated['hsn_code'])
+                ? trim($validated['hsn_code'])
+                : $this->deriveHsnCode($validated['product_name']);
 
             $product = Product::create([
                 'product_code' => $code,
@@ -344,7 +401,7 @@ class ProductController extends Controller
                 'hsn_code' => $hsn,
                 'packaging' => $pack,
                 'standard_rate' => $rate,
-                'tax_rate' => $tax,
+                'tax_rate_percent' => $tax,
                 'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
             ]);
 
@@ -353,58 +410,89 @@ class ProductController extends Controller
             return back()->with('success', "✓ Product '{$product->product_name}' saved successfully with SKU {$code}!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error('Failed to create product: ' . $e->getMessage(), [
+            Log::error('Failed to create product: '.$e->getMessage(), [
                 'exception' => $e,
-                'request' => $request->all(),
             ]);
-            return back()->withInput()->with('error', 'Failed to create product: ' . $e->getMessage());
+
+            return back()->withInput()->with('error', 'Failed to create product: '.$e->getMessage());
         }
     }
 
-    public function update(Request $request, $id)
+    public function update(Request $request, Product $product)
     {
-        $product = Product::findOrFail($id);
+        Gate::authorize('update', $product);
+
+        $tenantId = TenantManager::getTenantId();
 
         $validated = $request->validate([
             'product_name' => 'required|string|max:255',
-            'product_code' => 'nullable|string|max:50',
+            'product_code' => [
+                'nullable',
+                'string',
+                'max:50',
+                Rule::unique('products', 'product_code')->where('tenant_id', $tenantId)->ignore($product->id),
+            ],
+            'category_id' => [
+                'nullable',
+                Rule::exists('product_categories', 'id')->where('tenant_id', $tenantId),
+            ],
             'hsn_code' => 'nullable|string|max:30',
             'default_packaging' => 'nullable|string|max:255',
             'packaging' => 'nullable|string|max:255',
             'current_rate_per_kg' => 'nullable|numeric|min:0',
             'standard_rate' => 'nullable|numeric|min:0',
-            'tax_rate_percent' => 'nullable|numeric|min:0',
+            'tax_rate_percent' => ['nullable', 'numeric', 'min:0', 'max:100'],
             'is_active' => 'nullable|boolean',
         ]);
 
         $code = ! empty($validated['product_code']) ? strtoupper(trim($validated['product_code'])) : $product->product_code;
-        $rate = $validated['current_rate_per_kg'] ?? ($validated['standard_rate'] ?? $product->standard_rate);
+
+        $rate = (array_key_exists('current_rate_per_kg', $validated) && $validated['current_rate_per_kg'] !== null)
+            ? $validated['current_rate_per_kg']
+            : ((array_key_exists('standard_rate', $validated) && $validated['standard_rate'] !== null)
+                ? $validated['standard_rate']
+                : $product->standard_rate);
+
         $pack = $validated['default_packaging'] ?? ($validated['packaging'] ?? $product->packaging);
-        $tax = ! empty($validated['tax_rate_percent']) ? (float) $validated['tax_rate_percent'] : ($product->tax_rate ?: 5.00);
+
+        $hasTaxRate = array_key_exists('tax_rate_percent', $validated)
+            && $validated['tax_rate_percent'] !== null
+            && $validated['tax_rate_percent'] !== '';
+        $tax = $hasTaxRate
+            ? (float) $validated['tax_rate_percent']
+            : (float) ($product->tax_rate_percent ?? 5.00);
 
         DB::beginTransaction();
         try {
-            // Update Category dynamically based on name
-            $catSlug = $this->deriveCategorySlug($validated['product_name']);
-            $catName = ucfirst($catSlug).' Products';
-            $cat = ProductCategory::where('slug', $catSlug)
-                ->orWhere('name', $catName)
-                ->first();
-            if (! $cat) {
-                $cat = ProductCategory::create([
-                    'slug' => $catSlug,
-                    'name' => $catName,
-                ]);
+            // Preserve user-selected or existing category_id; only auto-derive if product has no category
+            $categoryId = $validated['category_id'] ?? $product->category_id;
+            if (empty($categoryId)) {
+                $catSlug = $this->deriveCategorySlug($validated['product_name']);
+                $catName = ucfirst($catSlug).' Products';
+                $cat = ProductCategory::where('slug', $catSlug)
+                    ->orWhere('name', $catName)
+                    ->first();
+                if (! $cat) {
+                    $cat = ProductCategory::create([
+                        'slug' => $catSlug,
+                        'name' => $catName,
+                    ]);
+                }
+                $categoryId = $cat->id;
             }
+
+            $hsn = ! empty($validated['hsn_code'])
+                ? trim($validated['hsn_code'])
+                : ($product->hsn_code ?: $this->deriveHsnCode($validated['product_name']));
 
             $product->update([
                 'product_code' => $code,
                 'product_name' => $validated['product_name'],
-                'category_id' => $cat->id,
-                'hsn_code' => $validated['hsn_code'] ?: ($product->hsn_code ?: $this->deriveHsnCode($validated['product_name'])),
+                'category_id' => $categoryId,
+                'hsn_code' => $hsn,
                 'packaging' => $pack,
                 'standard_rate' => $rate,
-                'tax_rate' => $tax,
+                'tax_rate_percent' => $tax,
                 'is_active' => $request->has('is_active') ? $request->boolean('is_active') : $product->is_active,
             ]);
 
@@ -413,17 +501,18 @@ class ProductController extends Controller
             return back()->with('success', "✓ Product '{$product->product_name}' updated successfully!");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to update product #{$id}: " . $e->getMessage(), [
+            Log::error("Failed to update product #{$product->id}: ".$e->getMessage(), [
                 'exception' => $e,
-                'request' => $request->all(),
             ]);
-            return back()->withInput()->with('error', 'Failed to update product: ' . $e->getMessage());
+
+            return back()->withInput()->with('error', 'Failed to update product: '.$e->getMessage());
         }
     }
 
-    public function destroy($id)
+    public function destroy(Product $product)
     {
-        $product = Product::findOrFail($id);
+        Gate::authorize('delete', $product);
+
         $name = $product->product_name;
 
         if ($product->orderItems()->count() > 0) {
@@ -438,10 +527,11 @@ class ProductController extends Controller
             return back()->with('success', "✓ Product '{$name}' deleted successfully.");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to delete product #{$id}: " . $e->getMessage(), [
+            Log::error("Failed to delete product #{$product->id}: ".$e->getMessage(), [
                 'exception' => $e,
             ]);
-            return back()->with('error', 'Failed to delete product: ' . $e->getMessage());
+
+            return back()->with('error', 'Failed to delete product: '.$e->getMessage());
         }
     }
 
