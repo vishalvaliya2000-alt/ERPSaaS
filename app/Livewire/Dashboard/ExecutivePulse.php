@@ -2,15 +2,18 @@
 
 namespace App\Livewire\Dashboard;
 
-use Livewire\Component;
 use App\Services\DashboardAnalyticsService;
 use App\Services\TenantManager;
+use Livewire\Component;
 
 class ExecutivePulse extends Component
 {
     public string $period = 'this_fy';
+
     public string $selectedFy = '';
+
     public string $selectedCustomer = 'all';
+
     public string $selectedProduct = 'all';
 
     public function mount(DashboardAnalyticsService $service): void
@@ -51,6 +54,7 @@ class ExecutivePulse extends Component
     public function render(DashboardAnalyticsService $service)
     {
         $tenantId = TenantManager::getTenantId();
+        $userId = auth()->id();
 
         $filters = [
             'period' => $this->period,
@@ -59,10 +63,17 @@ class ExecutivePulse extends Component
             'product_id' => $this->selectedProduct,
         ];
 
-        $analytics = $service->getAllAnalytics($tenantId, $filters);
+        $analytics = $tenantId
+            ? $service->getAllAnalytics($tenantId, $filters)
+            : [];
+
+        $userMonthlySales = ($tenantId && $userId)
+            ? $service->getUserMonthlySalesSummary($tenantId, (int) $userId)
+            : $service->emptyUserMonthlySalesSummary($tenantId);
 
         return view('livewire.dashboard.executive-pulse', [
             'analytics' => $analytics,
+            'userMonthlySales' => $userMonthlySales,
         ]);
     }
 }

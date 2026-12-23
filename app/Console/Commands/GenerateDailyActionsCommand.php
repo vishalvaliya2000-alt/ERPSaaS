@@ -143,7 +143,7 @@ class GenerateDailyActionsCommand extends Command
                     $lrNumber = $shp->lr_number ?: $shp->shipment_number;
                     $transporter = $shp->transporter ?: 'Transporter';
 
-                    $reasonText = "Track delivery & obtain POD for LR {$lrNumber} ({$transporter}) consigned to {$custName} ({$daysInTransit}d in transit)";
+                    $reasonText = "Confirm delivery & obtain POD for LR {$lrNumber} ({$transporter}) consigned to {$custName} ({$daysInTransit}d in transit)";
                     $priority = ($daysInTransit >= 3) ? 'HIGH' : 'MEDIUM';
 
                     FollowupTask::withoutGlobalScopes()->create([
@@ -157,7 +157,7 @@ class GenerateDailyActionsCommand extends Command
                         'due_date' => $today,
                         'status' => 'PENDING',
                         'pending_item' => "LR {$lrNumber} ({$shp->destination})",
-                        'next_action' => "Check delivery with {$transporter} tracking and confirm material receipt with buyer godown",
+                        'next_action' => "Verify delivery status with {$transporter} and confirm material receipt with buyer godown",
                     ]);
 
                     $createdForTenant++;

@@ -12,7 +12,10 @@ use App\Models\Product;
 use App\Models\SalesOrder;
 use App\Models\SalesOrderItem;
 use App\Models\Sample;
+use App\Models\Tenant;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 class DashboardAnalyticsService
 {
@@ -36,6 +39,10 @@ class DashboardAnalyticsService
         $receivablesAging = $this->getReceivablesAging($tenantId);
         $operationalStatus = $this->getOperationalStatus($tenantId);
         $filterOptions = $this->getFilterOptions($tenantId);
+        $userId = auth()->id();
+        $userMonthlySales = $userId
+            ? $this->getUserMonthlySalesSummary($tenantId, (int) $userId)
+            : $this->emptyUserMonthlySalesSummary($tenantId);
 
         return [
             'date_range' => [
@@ -46,6 +53,7 @@ class DashboardAnalyticsService
                 'label' => $dateRange['label'],
             ],
             'kpis' => $kpis,
+            'user_monthly_sales' => $userMonthlySales,
             'yearly_sales' => $yearlySales,
             'monthly_sales' => $monthlySales,
             'product_monthly_qty' => $productMonthlyQty,
@@ -136,6 +144,87 @@ class DashboardAnalyticsService
     }
 
     /**
+     * Get logged-in user's average monthly sales summary using a single SQL aggregate query
+     * over non-cancelled invoices in the active Fiscal Year (April-March), with zero model hydration.
+     */
+    public function getUserMonthlySalesSummary(int $tenantId, int $userId): array
+    {
+        $now = Carbon::now();
+        $startYear = ($now->month >= 4) ? $now->year : $now->year - 1;
+        $fyStart = Carbon::create($startYear, 4, 1)->startOfDay();
+        $fyEnd = Carbon::create($startYear + 1, 3, 31)->endOfDay();
+        $periodLabel = 'FY '.$startYear.'-'.substr((string) ($startYear + 1), 2);
+        $elapsedMonths = max(1, min(12, (int) $fyStart->diffInMonths($now->copy()->startOfMonth()) + 1));
+
+        $currencySymbol = (string) (Tenant::whereKey($tenantId)->value('currency_symbol') ?: '₹');
+
+        if (! Schema::hasColumn('invoices', 'salesperson_id')) {
+            return $this->emptyUserMonthlySalesSummary($tenantId, $periodLabel, $elapsedMonths, $currencySymbol);
+        }
+
+        $driver = DB::connection()->getDriverName();
+        $monthExpr = $driver === 'sqlite'
+            ? "strftime('%Y-%m', invoice_date)"
+            : "DATE_FORMAT(invoice_date, '%Y-%m')";
+
+        $row = DB::table('invoices')
+            ->where('tenant_id', $tenantId)
+            ->where('salesperson_id', $userId)
+            ->whereBetween('invoice_date', [$fyStart->toDateString(), $fyEnd->toDateString()])
+            ->where(function ($q) {
+                $q->whereNull('status')
+                    ->orWhereNotIn('status', ['CANCELLED', 'VOID']);
+            })
+            ->selectRaw("
+                COALESCE(SUM(total_amount), 0) as total_sales,
+                COUNT(*) as invoice_count,
+                COUNT(DISTINCT {$monthExpr}) as active_months
+            ")
+            ->first();
+
+        $totalSales = round((float) ($row->total_sales ?? 0), 2);
+        $invoiceCount = (int) ($row->invoice_count ?? 0);
+        $activeMonths = (int) ($row->active_months ?? 0);
+        $hasSufficientData = $invoiceCount > 0 && $activeMonths > 0;
+        $averageMonthlySales = $hasSufficientData
+            ? round($totalSales / max(1, $activeMonths), 2)
+            : 0.0;
+
+        return [
+            'period_label' => $periodLabel,
+            'total_sales' => $totalSales,
+            'invoice_count' => $invoiceCount,
+            'active_months' => $activeMonths,
+            'elapsed_months' => $elapsedMonths,
+            'average_monthly_sales' => $averageMonthlySales,
+            'has_sufficient_data' => $hasSufficientData,
+            'currency_symbol' => $currencySymbol,
+        ];
+    }
+
+    public function emptyUserMonthlySalesSummary(
+        ?int $tenantId = null,
+        ?string $periodLabel = null,
+        ?int $elapsedMonths = null,
+        ?string $currencySymbol = null
+    ): array {
+        $now = Carbon::now();
+        $startYear = ($now->month >= 4) ? $now->year : $now->year - 1;
+        $fyStart = Carbon::create($startYear, 4, 1)->startOfDay();
+
+        return [
+            'period_label' => $periodLabel ?? ('FY '.$startYear.'-'.substr((string) ($startYear + 1), 2)),
+            'total_sales' => 0.0,
+            'invoice_count' => 0,
+            'active_months' => 0,
+            'elapsed_months' => $elapsedMonths ?? max(1, min(12, (int) $fyStart->diffInMonths($now->copy()->startOfMonth()) + 1)),
+            'average_monthly_sales' => 0.0,
+            'has_sufficient_data' => false,
+            'currency_symbol' => $currencySymbol ?? ($tenantId ? (string) (Tenant::whereKey($tenantId)->value('currency_symbol') ?: '₹') : '₹'),
+        ];
+    }
+
+    /**
      * Get current Indian Financial Year string (e.g. "2026-27")
      */
     public function getCurrentFY(): string
@@ -204,8 +293,9 @@ class DashboardAnalyticsService
         if ($dateRange['start'] && $dateRange['end']) {
             $rcpQuery->whereBetween('receipt_date', [$dateRange['start'], $dateRange['end']]);
         }
-        if (! empty($filters['customer_id']) && $filters['customer_id'] !== 'all') {
-            $rcpQuery->where('customer_id', $filters['customer_id']);
+        $resolvedCustomerId = $this->resolveCustomerId($filters['customer_id'] ?? null, $tenantId);
+        if ($resolvedCustomerId !== null) {
+            $rcpQuery->where('customer_id', $resolvedCustomerId);
         }
         $totalCollections = (float) $rcpQuery->sum('amount_received');
         $allTimeCollections = (float) PaymentReceipt::where('tenant_id', $tenantId)
@@ -216,8 +306,8 @@ class DashboardAnalyticsService
         // 5. Active Sales Orders / Open Commitments
         $activeOrdersQuery = SalesOrder::where('tenant_id', $tenantId)
             ->whereIn('status', ['PENDING', 'CONFIRMED', 'PARTIALLY_DISPATCHED', 'IN_PRODUCTION']);
-        if (! empty($filters['customer_id']) && $filters['customer_id'] !== 'all') {
-            $activeOrdersQuery->where('customer_id', $filters['customer_id']);
+        if ($resolvedCustomerId !== null) {
+            $activeOrdersQuery->where('customer_id', $resolvedCustomerId);
         }
         $activeOrdersCount = $activeOrdersQuery->count();
         $activeOrdersValue = (float) $activeOrdersQuery->sum('total_amount');
@@ -264,9 +354,10 @@ class DashboardAnalyticsService
      */
     public function getYearlySalesTrend(int $tenantId, array $filters): array
     {
+        $resolvedCustomerId = $this->resolveCustomerId($filters['customer_id'] ?? null, $tenantId);
         $invoices = Invoice::where('tenant_id', $tenantId)
-            ->when(! empty($filters['customer_id']) && $filters['customer_id'] !== 'all', function ($q) use ($filters) {
-                $q->where('customer_id', $filters['customer_id']);
+            ->when($resolvedCustomerId !== null, function ($q) use ($resolvedCustomerId) {
+                $q->where('customer_id', $resolvedCustomerId);
             })
             ->get(['id', 'invoice_date', 'total_amount']);
 
@@ -349,14 +440,15 @@ class DashboardAnalyticsService
             ];
         }
 
+        $resolvedCustomerId = $this->resolveCustomerId($filters['customer_id'] ?? null, $tenantId);
         $invQuery = Invoice::where('tenant_id', $tenantId)
             ->whereBetween('invoice_date', [
                 Carbon::create($startYear, 4, 1)->startOfDay(),
                 Carbon::create($startYear + 1, 3, 31)->endOfDay(),
             ]);
 
-        if (! empty($filters['customer_id']) && $filters['customer_id'] !== 'all') {
-            $invQuery->where('customer_id', $filters['customer_id']);
+        if ($resolvedCustomerId !== null) {
+            $invQuery->where('customer_id', $resolvedCustomerId);
         }
 
         $invoices = $invQuery->get(['id', 'invoice_date', 'total_amount']);
@@ -401,21 +493,24 @@ class DashboardAnalyticsService
             $labels[] = $dt->format('M');
         }
 
+        $resolvedCustomerId = $this->resolveCustomerId($filters['customer_id'] ?? null, $tenantId);
+        $resolvedProductId = $this->resolveProductId($filters['product_id'] ?? null, $tenantId);
+
         // Query Invoice Items joined with Invoices
         $itemsQuery = InvoiceItem::with(['invoice', 'product'])
             ->where('tenant_id', $tenantId)
-            ->whereHas('invoice', function ($q) use ($startYear, $filters) {
+            ->whereHas('invoice', function ($q) use ($startYear, $resolvedCustomerId) {
                 $q->whereBetween('invoice_date', [
                     Carbon::create($startYear, 4, 1)->startOfDay(),
                     Carbon::create($startYear + 1, 3, 31)->endOfDay(),
                 ]);
-                if (! empty($filters['customer_id']) && $filters['customer_id'] !== 'all') {
-                    $q->where('customer_id', $filters['customer_id']);
+                if ($resolvedCustomerId !== null) {
+                    $q->where('customer_id', $resolvedCustomerId);
                 }
             });
 
-        if (! empty($filters['product_id']) && $filters['product_id'] !== 'all') {
-            $itemsQuery->where('product_id', $filters['product_id']);
+        if ($resolvedProductId !== null) {
+            $itemsQuery->where('product_id', $resolvedProductId);
         }
 
         $items = $itemsQuery->get();
@@ -492,14 +587,15 @@ class DashboardAnalyticsService
      */
     public function getTopProductsByRevenue(int $tenantId, array $dateRange, array $filters, int $limit = 5): array
     {
+        $resolvedCustomerId = $this->resolveCustomerId($filters['customer_id'] ?? null, $tenantId);
         $itemsQuery = InvoiceItem::with(['invoice', 'product'])
             ->where('tenant_id', $tenantId)
-            ->whereHas('invoice', function ($q) use ($dateRange, $filters) {
+            ->whereHas('invoice', function ($q) use ($dateRange, $resolvedCustomerId) {
                 if ($dateRange['start'] && $dateRange['end']) {
                     $q->whereBetween('invoice_date', [$dateRange['start'], $dateRange['end']]);
                 }
-                if (! empty($filters['customer_id']) && $filters['customer_id'] !== 'all') {
-                    $q->where('customer_id', $filters['customer_id']);
+                if ($resolvedCustomerId !== null) {
+                    $q->where('customer_id', $resolvedCustomerId);
                 }
             });
 
@@ -568,6 +664,7 @@ class DashboardAnalyticsService
 
         foreach ($invoices as $inv) {
             $cId = $inv->customer_id ?: 0;
+            $cPublicId = $inv->customer?->public_id ?? (string) $cId;
             $cName = $inv->customer?->company_name ?? 'Direct Counterparty';
             $cCity = $inv->customer?->city ?? '';
             $billed = (float) $inv->total_amount;
@@ -576,7 +673,8 @@ class DashboardAnalyticsService
 
             if (! isset($byCustomer[$cId])) {
                 $byCustomer[$cId] = [
-                    'customer_id' => $cId,
+                    'customer_id' => $cPublicId,
+                    'customer_url' => $inv->customer ? route('customers.show', $inv->customer) : '#',
                     'customer_name' => $cName,
                     'city' => $cCity,
                     'billed_amount' => 0.0,
@@ -639,6 +737,8 @@ class DashboardAnalyticsService
             ];
         }
 
+        $resolvedCustomerId = $this->resolveCustomerId($filters['customer_id'] ?? null, $tenantId);
+
         // Invoices within this FY
         $invoices = Invoice::where('tenant_id', $tenantId)
             ->with('creditDebitNotes')
@@ -646,8 +746,8 @@ class DashboardAnalyticsService
                 Carbon::create($startYear, 4, 1)->startOfDay(),
                 Carbon::create($startYear + 1, 3, 31)->endOfDay(),
             ])
-            ->when(! empty($filters['customer_id']) && $filters['customer_id'] !== 'all', function ($q) use ($filters) {
-                $q->where('customer_id', $filters['customer_id']);
+            ->when($resolvedCustomerId !== null, function ($q) use ($resolvedCustomerId) {
+                $q->where('customer_id', $resolvedCustomerId);
             })
             ->get(['id', 'invoice_date', 'total_amount', 'balance_due', 'amount_received']);
 
@@ -666,8 +766,8 @@ class DashboardAnalyticsService
                 Carbon::create($startYear, 4, 1)->startOfDay(),
                 Carbon::create($startYear + 1, 3, 31)->endOfDay(),
             ])
-            ->when(! empty($filters['customer_id']) && $filters['customer_id'] !== 'all', function ($q) use ($filters) {
-                $q->where('customer_id', $filters['customer_id']);
+            ->when($resolvedCustomerId !== null, function ($q) use ($resolvedCustomerId) {
+                $q->where('customer_id', $resolvedCustomerId);
             })
             ->get(['receipt_date', 'amount_received']);
 
@@ -956,18 +1056,26 @@ class DashboardAnalyticsService
             ];
         }
 
-        // 2. Customers
+        // 2. Customers (emit opaque public_id when present)
+        $hasCustPublicId = Schema::hasColumn('customers', 'public_id');
         $customers = Customer::where('tenant_id', $tenantId)
             ->orderBy('company_name')
-            ->get(['id', 'company_name'])
-            ->map(fn ($c) => ['id' => $c->id, 'name' => $c->company_name])
+            ->get($hasCustPublicId ? ['id', 'public_id', 'company_name'] : ['id', 'company_name'])
+            ->map(fn ($c) => [
+                'id' => $c->public_id ?? (string) $c->id,
+                'name' => $c->company_name,
+            ])
             ->toArray();
 
-        // 3. Products
+        // 3. Products (emit opaque public_id when present)
+        $hasProdPublicId = Schema::hasColumn('products', 'public_id');
         $products = Product::where('tenant_id', $tenantId)
             ->orderBy('product_name')
-            ->get(['id', 'product_name'])
-            ->map(fn ($p) => ['id' => $p->id, 'name' => $p->product_name])
+            ->get($hasProdPublicId ? ['id', 'public_id', 'product_name'] : ['id', 'product_name'])
+            ->map(fn ($p) => [
+                'id' => $p->public_id ?? (string) $p->id,
+                'name' => $p->product_name,
+            ])
             ->toArray();
 
         return [
@@ -979,21 +1087,73 @@ class DashboardAnalyticsService
     }
 
     /**
+     * Resolve customer filter value (opaque public_id or numeric id) within tenant.
+     */
+    protected function resolveCustomerId(mixed $value, int $tenantId): ?int
+    {
+        if (empty($value) || $value === 'all') {
+            return null;
+        }
+
+        $strVal = (string) $value;
+        if (preg_match('/^[a-f0-9]{32}$/', $strVal) && Schema::hasColumn('customers', 'public_id')) {
+            return Customer::where('tenant_id', $tenantId)->where('public_id', $strVal)->value('id');
+        }
+
+        if (is_numeric($strVal)) {
+            return Customer::where('tenant_id', $tenantId)->where('id', (int) $strVal)->value('id');
+        }
+
+        return null;
+    }
+
+    /**
+     * Resolve product filter value (opaque public_id or numeric id) within tenant.
+     */
+    protected function resolveProductId(mixed $value, int $tenantId): ?int
+    {
+        if (empty($value) || $value === 'all') {
+            return null;
+        }
+
+        $strVal = (string) $value;
+        if (preg_match('/^[a-f0-9]{32}$/', $strVal) && Schema::hasColumn('products', 'public_id')) {
+            return Product::where('tenant_id', $tenantId)->where('public_id', $strVal)->value('id');
+        }
+
+        if (is_numeric($strVal)) {
+            return Product::where('tenant_id', $tenantId)->where('id', (int) $strVal)->value('id');
+        }
+
+        return null;
+    }
+
+    /**
      * Helper to apply common invoice filters
      */
     protected function applyInvoiceFilters($query, array $dateRange, array $filters): void
     {
+        $tenantId = (int) (TenantManager::getTenantId() ?: 0);
+
         if ($dateRange['start'] && $dateRange['end']) {
             $query->whereBetween('invoice_date', [$dateRange['start'], $dateRange['end']]);
         }
 
-        if (! empty($filters['customer_id']) && $filters['customer_id'] !== 'all') {
-            $query->where('customer_id', $filters['customer_id']);
+        $resolvedCustomerId = $tenantId > 0
+            ? $this->resolveCustomerId($filters['customer_id'] ?? null, $tenantId)
+            : (is_numeric($filters['customer_id'] ?? null) ? (int) $filters['customer_id'] : null);
+
+        if ($resolvedCustomerId !== null) {
+            $query->where('customer_id', $resolvedCustomerId);
         }
 
-        if (! empty($filters['product_id']) && $filters['product_id'] !== 'all') {
-            $query->whereHas('items', function ($q) use ($filters) {
-                $q->where('product_id', $filters['product_id']);
+        $resolvedProductId = $tenantId > 0
+            ? $this->resolveProductId($filters['product_id'] ?? null, $tenantId)
+            : (is_numeric($filters['product_id'] ?? null) ? (int) $filters['product_id'] : null);
+
+        if ($resolvedProductId !== null) {
+            $query->whereHas('items', function ($q) use ($resolvedProductId) {
+                $q->where('product_id', $resolvedProductId);
             });
         }
     }

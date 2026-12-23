@@ -2,17 +2,18 @@
 
 namespace App\Livewire\Common;
 
-use Livewire\Component;
-use Livewire\Attributes\On;
-use App\Models\SalesOrder;
-use App\Models\Invoice;
 use App\Models\CommercialShipment;
 use App\Models\Customer;
+use App\Models\Invoice;
+use App\Models\SalesOrder;
 use App\Services\TenantManager;
+use Livewire\Attributes\On;
+use Livewire\Component;
 
 class CommandPalette extends Component
 {
     public string $query = '';
+
     public bool $isOpen = false;
 
     protected $listeners = [
@@ -45,7 +46,7 @@ class CommandPalette extends Component
 
         $q = trim($this->query);
 
-        if (strlen($q) >= 2) {
+        if ($tenantId && strlen($q) >= 2) {
             $results['orders'] = SalesOrder::with('customer')
                 ->where('tenant_id', $tenantId)
                 ->where(function ($query) use ($q) {
@@ -55,7 +56,8 @@ class CommandPalette extends Component
                         });
                 })
                 ->take(5)
-                ->get();
+                ->get()
+                ->each(fn ($o) => $o->setAttribute('target_url', route('orders.index', ['search' => $o->order_number])));
 
             $results['invoices'] = Invoice::with('customer')
                 ->where('tenant_id', $tenantId)
@@ -66,9 +68,10 @@ class CommandPalette extends Component
                         });
                 })
                 ->take(5)
-                ->get();
+                ->get()
+                ->each(fn ($inv) => $inv->setAttribute('target_url', route('invoices.index', ['q' => $inv->invoice_number])));
 
-            $results['shipments'] = CommercialShipment::with('customer')
+            $results['shipments'] = CommercialShipment::with('salesOrder.customer')
                 ->where('tenant_id', $tenantId)
                 ->where(function ($query) use ($q) {
                     $query->where('shipment_number', 'like', "%{$q}%")
@@ -77,7 +80,8 @@ class CommandPalette extends Component
                         ->orWhere('destination', 'like', "%{$q}%");
                 })
                 ->take(5)
-                ->get();
+                ->get()
+                ->each(fn ($s) => $s->setAttribute('target_url', route('shipments.index', ['search' => $s->shipment_number])));
 
             $results['customers'] = Customer::where('tenant_id', $tenantId)
                 ->where(function ($query) use ($q) {
@@ -86,7 +90,8 @@ class CommandPalette extends Component
                         ->orWhere('city', 'like', "%{$q}%");
                 })
                 ->take(5)
-                ->get();
+                ->get()
+                ->each(fn ($c) => $c->setAttribute('target_url', route('customers.show', $c)));
         }
 
         $totalResults = count($results['orders']) + count($results['invoices']) + count($results['shipments']) + count($results['customers']);

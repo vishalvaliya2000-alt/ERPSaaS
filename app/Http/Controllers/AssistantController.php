@@ -90,13 +90,15 @@ class AssistantController extends Controller
                 }
             }
 
-            // C. Match Specific PO / Order
+            // C. Match Specific PO / Order (grouped OR so TenantScope is never bypassed)
             $matchedOrder = null;
             if (preg_match('/(po[- ]?[0-9a-z\/]+|so[- ]?[0-9a-z\/]+)/i', $q, $m)) {
                 $cleanPo = strtoupper(str_replace(' ', '', $m[1]));
                 $matchedOrder = SalesOrder::with(['customer', 'items.product', 'shipments', 'invoices'])
-                    ->where('order_number', 'like', "%{$cleanPo}%")
-                    ->orWhere('po_number', 'like', "%{$cleanPo}%")
+                    ->where(function ($query) use ($cleanPo) {
+                        $query->where('order_number', 'like', "%{$cleanPo}%")
+                            ->orWhere('po_number', 'like', "%{$cleanPo}%");
+                    })
                     ->first();
             }
 
@@ -134,7 +136,7 @@ class AssistantController extends Controller
                 }
 
                 return response()->json([
-                    'title' => "Consignment Tracking: LR {$matchedShipment->lr_number}",
+                    'title' => "Consignment Record: LR {$matchedShipment->lr_number}",
                     'answer' => "LR {$matchedShipment->lr_number} dispatched via {$matchedShipment->transporter} on ".($matchedShipment->shipment_date?->format('d M Y') ?? 'N/A')." for {$custNames}. Status: {$matchedShipment->status}.",
                     'details' => [
                         'Consignment LR' => "LR {$matchedShipment->lr_number} · {$matchedShipment->transporter}",
@@ -315,7 +317,7 @@ class AssistantController extends Controller
                     'title' => "Dispatch Record: {$prodLabel} → {$custLabel}",
                     'answer' => 'A total of '.number_format($totalQty).' KG ('.number_format($totalQty / 1000, 2)." MT) of {$prodLabel} has been shipped to {$custLabel} across {$shipmentCount} consignment(s), with a total commercial value of ".formatINR($totalVal).'.',
                     'details' => $details,
-                    'action_url' => $matchedCustomer ? route('customers.show', $matchedCustomer->id) : route('shipments.index'),
+                    'action_url' => $matchedCustomer ? route('customers.show', $matchedCustomer) : route('shipments.index'),
                     'action_label' => $matchedCustomer ? "Open {$custLabel} 360 Profile" : 'View All Shipments',
                 ]);
             }
@@ -338,7 +340,7 @@ class AssistantController extends Controller
                             'Open Invoices' => $invList ?: 'None (Fully Paid)',
                             'Payment Terms' => ($matchedCustomer->payment_terms_days ?: 30).' Days Credit',
                         ],
-                        'action_url' => route('customers.show', $matchedCustomer->id),
+                        'action_url' => route('customers.show', $matchedCustomer),
                         'action_label' => "Open {$matchedCustomer->company_name} Profile",
                     ]);
                 }
@@ -385,7 +387,7 @@ class AssistantController extends Controller
                         'Total Contracted' => formatINR($totalOrders),
                         'Outstanding Balance' => formatINR($balance),
                     ],
-                    'action_url' => route('customers.show', $matchedCustomer->id),
+                    'action_url' => route('customers.show', $matchedCustomer),
                     'action_label' => "Open {$matchedCustomer->company_name} 360 View",
                 ]);
             }

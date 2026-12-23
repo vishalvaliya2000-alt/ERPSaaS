@@ -2,12 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Tenant;
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
-use App\Models\User;
-use App\Models\Tenant;
+use Spatie\Permission\Models\Role;
 
 class AuthController extends Controller
 {
@@ -41,7 +43,7 @@ class AuthController extends Controller
         if (Auth::attempt($credentials, $remember)) {
             $user = Auth::user();
 
-            if (!$user->is_active) {
+            if (! $user->is_active) {
                 Auth::logout();
                 $request->session()->invalidate();
                 $request->session()->regenerateToken();
@@ -53,7 +55,7 @@ class AuthController extends Controller
 
             $request->session()->regenerate();
 
-            return redirect()->intended(route('dashboard'))->with('success', 'Welcome back, ' . $user->name . '!');
+            return redirect()->intended(route('dashboard'))->with('success', 'Welcome back, '.$user->name.'!');
         }
 
         return back()->withInput($request->only('email', 'remember'))->withErrors([
@@ -79,46 +81,60 @@ class AuthController extends Controller
         $rawPrefix = strtoupper(preg_replace('/[^A-Za-z]/', '', $validated['company_name']));
         $prefix = substr($rawPrefix, 0, 3) ?: 'ERP';
 
-        // 1. Create Tenant (New Business Workspace) - Zero Dummy Data
-        $tenant = Tenant::create([
-            'name' => trim($validated['company_name']),
-            'slug' => Str::slug($validated['company_name']) . '-' . rand(100, 999),
-            'tagline' => 'GST Billing, Inventory & Operations',
-            'industry' => $validated['industry'],
-            'currency_code' => 'INR',
-            'currency_symbol' => '₹',
-            'tax_id_label' => 'GSTIN',
-            'tax_id_number' => !empty($validated['gstin']) ? strtoupper(trim($validated['gstin'])) : null,
-            'email' => strtolower(trim($validated['email'])),
-            'phone' => trim($validated['phone']),
-            'city' => !empty($validated['city']) ? trim($validated['city']) : null,
-            'state' => !empty($validated['state']) ? trim($validated['state']) : 'Gujarat',
-            'country' => 'India',
-            'invoice_prefix' => $prefix . '-INV',
-            'quotation_prefix' => $prefix . '-QUO',
-            'po_prefix' => $prefix . '-PO',
-            'shipment_prefix' => $prefix . '-SHP',
-            'plan' => 'GROWTH_ENTERPRISE',
-            'is_active' => true,
-        ]);
+        [$tenant, $user] = DB::transaction(function () use ($validated, $prefix) {
+            $baseSlug = Str::slug($validated['company_name']) ?: 'workspace';
+            $slug = $baseSlug.'-'.bin2hex(random_bytes(3));
+            while (Tenant::where('slug', $slug)->exists()) {
+                $slug = $baseSlug.'-'.bin2hex(random_bytes(3));
+            }
 
-        // 2. Create User Account for Business Owner
-        $user = User::create([
-            'tenant_id' => $tenant->id,
-            'name' => trim($validated['name']),
-            'email' => strtolower(trim($validated['email'])),
-            'phone' => trim($validated['phone']),
-            'password' => Hash::make($validated['password']),
-            'role' => 'OWNER',
-            'designation' => 'Business Owner / Managing Director',
-            'is_active' => true,
-        ]);
+            // 1. Create Tenant (New Business Workspace) - Zero Dummy Data
+            $tenant = Tenant::create([
+                'name' => trim($validated['company_name']),
+                'slug' => $slug,
+                'tagline' => 'GST Billing, Inventory & Operations',
+                'industry' => $validated['industry'],
+                'currency_code' => 'INR',
+                'currency_symbol' => '₹',
+                'tax_id_label' => 'GSTIN',
+                'tax_id_number' => ! empty($validated['gstin']) ? strtoupper(trim($validated['gstin'])) : null,
+                'email' => strtolower(trim($validated['email'])),
+                'phone' => trim($validated['phone']),
+                'city' => ! empty($validated['city']) ? trim($validated['city']) : null,
+                'state' => ! empty($validated['state']) ? trim($validated['state']) : 'Gujarat',
+                'country' => 'India',
+                'invoice_prefix' => $prefix.'-INV',
+                'quotation_prefix' => $prefix.'-QUO',
+                'po_prefix' => $prefix.'-PO',
+                'shipment_prefix' => $prefix.'-SHP',
+                'plan' => 'GROWTH_ENTERPRISE',
+                'is_active' => true,
+            ]);
 
-        // Attach to pivot table for consistency
-        $tenant->users()->attach($user->id, [
-            'role' => 'OWNER',
-            'is_default' => true,
-        ]);
+            // 2. Create User Account for Business Owner
+            $user = User::create([
+                'tenant_id' => $tenant->id,
+                'name' => trim($validated['name']),
+                'email' => strtolower(trim($validated['email'])),
+                'phone' => trim($validated['phone']),
+                'password' => Hash::make($validated['password']),
+                'role' => 'OWNER',
+                'designation' => 'Business Owner / Managing Director',
+                'is_active' => true,
+            ]);
+
+            if (Role::where('name', 'OWNER')->exists()) {
+                $user->assignRole('OWNER');
+            }
+
+            // Attach to pivot table for consistency
+            $tenant->users()->attach($user->id, [
+                'role' => 'OWNER',
+                'is_default' => true,
+            ]);
+
+            return [$tenant, $user];
+        });
 
         // 3. Authenticate User immediately
         Auth::login($user);
@@ -140,6 +156,7 @@ class AuthController extends Controller
     public function profile()
     {
         $user = Auth::user();
+
         return view('auth.profile', compact('user'));
     }
 

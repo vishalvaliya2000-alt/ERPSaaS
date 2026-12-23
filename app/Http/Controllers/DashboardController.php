@@ -30,27 +30,35 @@ class DashboardController extends Controller
         $user = auth()->user();
         $userName = $user?->first_name ?: ($user?->name ?: 'Vishal');
 
-        // 1. FINANCIAL EXECUTIVE PULSE
-        $tenantInvoices = Invoice::where('tenant_id', $tenantId)
-            ->with(['creditDebitNotes'])
-            ->get();
+        // 1. FINANCIAL EXECUTIVE PULSE (Single SQL aggregate query — zero Invoice model hydration)
+        $cdnAgg = DB::table('credit_debit_notes')
+            ->where('tenant_id', $tenantId)
+            ->where('status', '!=', 'CANCELLED')
+            ->selectRaw("
+                invoice_id,
+                COALESCE(SUM(CASE WHEN note_type IN ('CREDIT_NOTE', 'CREDIT') THEN total_amount ELSE 0 END), 0) as credits,
+                COALESCE(SUM(CASE WHEN note_type IN ('DEBIT_NOTE', 'DEBIT') THEN total_amount ELSE 0 END), 0) as debits
+            ")
+            ->groupBy('invoice_id');
 
-        $totalSales = 0.00;
-        $outstandingReceivables = 0.00;
-        $paidInvoicesCount = 0;
-        $pendingInvoicesCount = 0;
+        $adjTotalExpr = 'CASE WHEN (inv.total_amount + COALESCE(cdn.debits, 0) - COALESCE(cdn.credits, 0)) > 0 THEN (inv.total_amount + COALESCE(cdn.debits, 0) - COALESCE(cdn.credits, 0)) ELSE 0 END';
+        $adjBalExpr = "CASE WHEN (({$adjTotalExpr}) - COALESCE(inv.amount_received, 0)) > 0 THEN (({$adjTotalExpr}) - COALESCE(inv.amount_received, 0)) ELSE 0 END";
 
-        foreach ($tenantInvoices as $inv) {
-            $totalSales += (float) $inv->total_amount;
-            $adjBal = $inv->adjusted_balance_due;
-            $outstandingReceivables += $adjBal;
-            if ($adjBal <= 0.00 && ((float) $inv->amount_received > 0 || (float) $inv->total_credited_amount > 0 || $inv->status === 'PAID')) {
-                $paidInvoicesCount++;
-            } elseif ($adjBal > 0.00) {
-                $pendingInvoicesCount++;
-            }
-        }
-        $outstandingReceivables = round($outstandingReceivables, 2);
+        $invoicePulse = DB::table('invoices as inv')
+            ->leftJoinSub($cdnAgg, 'cdn', fn ($join) => $join->on('cdn.invoice_id', '=', 'inv.id'))
+            ->where('inv.tenant_id', $tenantId)
+            ->selectRaw("
+                COALESCE(SUM(inv.total_amount), 0) as total_sales,
+                COALESCE(SUM({$adjBalExpr}), 0) as outstanding_receivables,
+                COALESCE(SUM(CASE WHEN ({$adjBalExpr}) <= 0 AND (COALESCE(inv.amount_received, 0) > 0 OR COALESCE(cdn.credits, 0) > 0 OR inv.status = 'PAID') THEN 1 ELSE 0 END), 0) as paid_count,
+                COALESCE(SUM(CASE WHEN ({$adjBalExpr}) > 0 THEN 1 ELSE 0 END), 0) as pending_count
+            ")
+            ->first();
+
+        $totalSales = round((float) ($invoicePulse->total_sales ?? 0), 2);
+        $outstandingReceivables = round((float) ($invoicePulse->outstanding_receivables ?? 0), 2);
+        $paidInvoicesCount = (int) ($invoicePulse->paid_count ?? 0);
+        $pendingInvoicesCount = (int) ($invoicePulse->pending_count ?? 0);
 
         $totalCollected = (float) PaymentReceipt::where('tenant_id', $tenantId)->where('payment_mode', '!=', 'ADVANCE_OFFSET')->sum('amount_received');
         $totalExpenses = (float) PurchaseOrder::where('tenant_id', $tenantId)->sum('total_amount');
@@ -142,9 +150,6 @@ class DashboardController extends Controller
         // 6. HIGH-IMPACT DECISION QUEUE (Unified & Strictly Deduplicated)
         $decisionQueue = collect();
 
-        // Index loaded invoices by invoice_number for fast in-memory task resolution
-        $tenantInvoicesKeyed = $tenantInvoices->keyBy('invoice_number');
-
         // Active Tasks from FollowupTask table
         $activeTasks = FollowupTask::with(['customer', 'lead'])
             ->where('tenant_id', $tenantId)
@@ -153,6 +158,17 @@ class DashboardController extends Controller
             ->orderByRaw("CASE WHEN priority = 'URGENT' THEN 1 WHEN priority = 'HIGH' THEN 2 WHEN priority = 'MEDIUM' THEN 3 ELSE 4 END")
             ->orderBy('due_date')
             ->get();
+
+        // Targeted lookup only for invoice numbers referenced by PAYMENT_FOLLOWUP tasks
+        $referencedInvoiceNumbers = [];
+        foreach ($activeTasks as $t) {
+            if ($t->type === 'PAYMENT_FOLLOWUP' && preg_match('/(INV-[0-9]+|BOS[0-9]+)/i', $t->reason.' '.$t->pending_item, $invMatch)) {
+                $referencedInvoiceNumbers[] = $invMatch[0];
+            }
+        }
+        $tenantInvoicesKeyed = ! empty($referencedInvoiceNumbers)
+            ? Invoice::where('tenant_id', $tenantId)->whereIn('invoice_number', array_unique($referencedInvoiceNumbers))->get()->keyBy('invoice_number')
+            : collect();
 
         foreach ($activeTasks as $t) {
             // Check if this task is for an on-demand order that should be skipped (e.g. PO-132)
@@ -229,7 +245,8 @@ class DashboardController extends Controller
 
             $decisionQueue->push([
                 'id' => $key,
-                'task_id' => $t->id,
+                'task_id' => $t->public_id ?? $t->id,
+                'complete_url' => route('tasks.complete', $t),
                 'type' => 'TASK',
                 'badge' => str_replace('_', ' ', $t->type),
                 'badge_color' => $badgeColor,
@@ -264,13 +281,14 @@ class DashboardController extends Controller
                 $contactName = $cust?->primary_contact_person ?: ($cust?->company_name ?: 'there');
 
                 return [
-                    'id' => 'shipment-'.$shp->id,
-                    'shipment_id' => $shp->id,
+                    'id' => 'shipment-'.($shp->public_id ?? $shp->id),
+                    'shipment_id' => $shp->public_id ?? $shp->id,
+                    'status_url' => route('shipments.status', $shp),
+                    'lr_url' => $shp->lr_url,
                     'title' => "LR {$shp->lr_number} · {$shp->customer_names}",
                     'transporter' => $shp->transporter ?: 'Direct Dispatch',
                     'lr_number' => $shp->lr_number,
                     'destination' => $shp->destination ?: ($cust?->city ?? 'Destination Godown'),
-                    'tracking_url' => $shp->tracking_url,
                     'status' => $shp->status ?: 'IN_TRANSIT',
                     'qty_text' => number_format($qty)." KG ({$prodName})",
                     'po_numbers' => $shp->po_numbers,
@@ -514,11 +532,15 @@ class DashboardController extends Controller
             ]);
         }
 
-        // 12. COMPREHENSIVE EXECUTIVE ANALYTICS (Cached for 60s to prevent round-trip stalls)
+        // 12. COMPREHENSIVE EXECUTIVE ANALYTICS (Cached for 60s per tenant; user KPI computed outside tenant cache)
         $analyticsService = app(DashboardAnalyticsService::class);
         $analytics = Cache::remember("dashboard_analytics_{$tenantId}", 60, function () use ($analyticsService, $tenantId) {
             return $analyticsService->getAllAnalytics($tenantId);
         });
+
+        $userMonthlySales = ($tenantId && $user?->id)
+            ? $analyticsService->getUserMonthlySalesSummary((int) $tenantId, (int) $user->id)
+            : $analyticsService->emptyUserMonthlySalesSummary($tenantId);
 
         return view('dashboard', compact(
             'totalSales',
@@ -544,6 +566,7 @@ class DashboardController extends Controller
             'dailyProgressPct',
             'aiBriefing',
             'analytics',
+            'userMonthlySales',
             'documentMetrics',
             'documentsAttention'
         ));
@@ -615,7 +638,6 @@ class DashboardController extends Controller
             $shipmentItems[] = [
                 'lr' => $shp->lr_number ?: $shp->shipment_number,
                 'transporter' => $shp->transporter ?: 'Direct',
-                'tracking_url' => $shp->tracking_url,
                 'customer' => $cust?->company_name ?? 'Buyer',
                 'product' => $firstProd,
                 'destination' => $shp->destination ?: ($cust?->city ?? 'Godown'),

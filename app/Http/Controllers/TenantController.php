@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Tenant;
 use App\Models\User;
 use App\Services\ColorPaletteService;
 use App\Services\TenantManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -20,7 +22,56 @@ class TenantController extends Controller
             abort(403, 'Unauthorized: No active tenant context.');
         }
 
+        Gate::authorize('manage', $tenant);
+
         return view('organization.settings', compact('tenant'));
+    }
+
+    /**
+     * Authenticated private streaming endpoint for organization logos.
+     */
+    public function logo(Tenant $tenant)
+    {
+        Gate::authorize('view', $tenant);
+
+        if (empty($tenant->logo_url)) {
+            abort(404, 'Organization logo not found.');
+        }
+
+        $rawPath = preg_replace('#^storage/#', '', (string) $tenant->logo_url);
+        $safePath = normalizeSafeStoragePath($rawPath);
+        if ($safePath === null) {
+            abort(404, 'Organization logo path is invalid.');
+        }
+
+        $disk = resolveStorageDiskForFile($safePath);
+        if (! Storage::disk($disk)->exists($safePath)) {
+            abort(404, 'Organization logo file not found.');
+        }
+
+        $mime = Storage::disk($disk)->mimeType($safePath) ?: 'application/octet-stream';
+        if (strtolower((string) $mime) === 'image/svg+xml') {
+            $mime = 'application/octet-stream';
+        }
+
+        $stream = Storage::disk($disk)->readStream($safePath);
+        if ($stream === false) {
+            abort(404, 'Unable to read organization logo.');
+        }
+
+        $fileName = sanitizeDownloadFilename(basename($safePath), 'logo');
+
+        return response()->stream(function () use ($stream) {
+            fpassthru($stream);
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
+        }, 200, [
+            'Content-Type' => $mime,
+            'Content-Disposition' => 'inline; filename="'.$fileName.'"',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=3600',
+        ]);
     }
 
     public function updateSettings(Request $request)
@@ -30,14 +81,17 @@ class TenantController extends Controller
             abort(403, 'Unauthorized: No active tenant context.');
         }
 
+        Gate::authorize('manage', $tenant);
+
         $validated = $request->validate([
             'name' => 'required|string|max:150',
             'tagline' => 'nullable|string|max:255',
             'industry' => 'nullable|string|max:100',
-            'logo' => 'nullable|image|mimes:jpeg,png,jpg,svg,webp|max:4096',
+            'logo' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:4096',
             'remove_logo' => 'nullable|boolean',
             'primary_color' => 'nullable|string|max:20',
             'accent_color' => 'nullable|string|max:20',
+            'reorder_alert_threshold_pct' => 'nullable|numeric|min:1|max:100',
             'currency_code' => 'required|string|max:10',
             'currency_symbol' => 'required|string|max:10',
             'tax_id_label' => 'required|string|max:50',
@@ -67,23 +121,37 @@ class TenantController extends Controller
 
         DB::beginTransaction();
         try {
-            // 1. Handle Logo Upload or Removal
+            // 1. Handle Logo Upload or Removal on private storage disk (never 'public')
             if ($request->boolean('remove_logo')) {
                 if ($tenant->logo_url) {
-                    $relativeLogo = str_replace('storage/', '', $tenant->logo_url);
-                    $disk = resolveStorageDiskForFile($relativeLogo);
-                    if (Storage::disk($disk)->exists($relativeLogo)) {
-                        Storage::disk($disk)->delete($relativeLogo);
+                    $relativeLogo = normalizeSafeStoragePath(preg_replace('#^storage/#', '', (string) $tenant->logo_url));
+                    if ($relativeLogo !== null) {
+                        $disk = resolveStorageDiskForFile($relativeLogo);
+                        if (Storage::disk($disk)->exists($relativeLogo)) {
+                            Storage::disk($disk)->delete($relativeLogo);
+                        }
                     }
                 }
                 $tenant->logo_url = null;
             } elseif ($request->hasFile('logo')) {
                 $file = $request->file('logo');
                 $disk = appStorageDisk();
-                $path = $file->store('logos', $disk);
-                $tenant->logo_url = $disk === 'public' ? ('storage/'.$path) : Storage::disk($disk)->url($path);
+                $path = $file->store("logos/{$tenant->id}", $disk);
 
-                // If user didn't explicitly specify custom colors, auto-extract from newly uploaded logo
+                // Delete previous logo file if present
+                if ($tenant->logo_url) {
+                    $oldLogo = normalizeSafeStoragePath(preg_replace('#^storage/#', '', (string) $tenant->logo_url));
+                    if ($oldLogo !== null && $oldLogo !== $path) {
+                        $oldDisk = resolveStorageDiskForFile($oldLogo);
+                        if (Storage::disk($oldDisk)->exists($oldLogo)) {
+                            Storage::disk($oldDisk)->delete($oldLogo);
+                        }
+                    }
+                }
+
+                // Store relative private storage path only; served via authenticated tenants.logo route
+                $tenant->logo_url = $path;
+
                 if (! $request->filled('primary_color')) {
                     $extracted = ColorPaletteService::extractFromImage($file->getPathname());
                     $validated['primary_color'] = $extracted['primary_color'];
@@ -91,8 +159,8 @@ class TenantController extends Controller
                 }
             }
 
-            // 2. Handle Theme Settings
-            $settings = $tenant->settings ?? [];
+            // 2. Handle Theme & Reorder Alert Settings
+            $settings = is_array($tenant->settings) ? $tenant->settings : [];
             if ($request->filled('primary_color') || isset($validated['primary_color'])) {
                 $primary = $validated['primary_color'] ?? $request->input('primary_color');
                 $accent = $validated['accent_color'] ?? $request->input('accent_color') ?: '#70c040';
@@ -103,17 +171,30 @@ class TenantController extends Controller
                     'updated_at' => now()->toIso8601String(),
                 ];
             }
+
+            if (array_key_exists('reorder_alert_threshold_pct', $validated) && $validated['reorder_alert_threshold_pct'] !== null && $validated['reorder_alert_threshold_pct'] !== '') {
+                $settings['reorder_alert_threshold_pct'] = round((float) $validated['reorder_alert_threshold_pct'], 2);
+            } elseif (! isset($settings['reorder_alert_threshold_pct'])) {
+                $settings['reorder_alert_threshold_pct'] = 90;
+            }
+
             $tenant->settings = $settings;
 
             // Remove non-column inputs before updating
-            unset($validated['logo'], $validated['remove_logo'], $validated['primary_color'], $validated['accent_color']);
+            unset(
+                $validated['logo'],
+                $validated['remove_logo'],
+                $validated['primary_color'],
+                $validated['accent_color'],
+                $validated['reorder_alert_threshold_pct']
+            );
 
             $tenant->fill($validated);
             $tenant->save();
 
             DB::commit();
 
-            return back()->with('success', "✓ Organization profile, logo & brand theme updated for {$tenant->name}!");
+            return back()->with('success', "✓ Organization profile, logo & settings updated for {$tenant->name}!");
         } catch (\Throwable $e) {
             DB::rollBack();
             Log::error('Failed to update tenant settings: '.$e->getMessage(), [
@@ -121,7 +202,11 @@ class TenantController extends Controller
                 'request' => $request->except(['logo']),
             ]);
 
-            return back()->withInput()->with('error', 'Failed to update organization settings: '.$e->getMessage());
+            $errMsg = config('app.debug')
+                ? 'Failed to update organization settings: '.$e->getMessage()
+                : 'Failed to update organization settings. Please verify your inputs and try again.';
+
+            return back()->withInput()->with('error', $errMsg);
         }
     }
 
@@ -131,7 +216,10 @@ class TenantController extends Controller
         if (! $tenant) {
             abort(403, 'Unauthorized: No active tenant context.');
         }
-        $members = User::where('tenant_id', $tenant->id)->get();
+
+        Gate::authorize('manageTeam', $tenant);
+
+        $members = User::where('tenant_id', $tenant->id)->orderBy('name')->get();
 
         return view('organization.team', compact('tenant', 'members'));
     }
@@ -143,12 +231,14 @@ class TenantController extends Controller
             abort(403, 'Unauthorized: No active tenant context.');
         }
 
+        Gate::authorize('manageTeam', $tenant);
+
         $validated = $request->validate([
             'first_name' => 'required|string|max:100',
             'last_name' => 'required|string|max:100',
             'email' => 'required|email|max:150|unique:users,email',
             'phone' => 'nullable|string|max:30',
-            'role' => 'required|in:OWNER,ADMIN,SALES,DISPATCH,ACCOUNTS,VIEWER',
+            'role' => 'required|in:OWNER,ADMIN,MANAGING_DIRECTOR,SALES,DISPATCH,ACCOUNTS,VIEWER',
             'password' => 'required|min:6',
         ]);
 
@@ -165,6 +255,9 @@ class TenantController extends Controller
             ]);
 
             $user->assignRole($validated['role']);
+            $tenant->users()->syncWithoutDetaching([
+                $user->id => ['role' => $validated['role'], 'is_default' => true],
+            ]);
 
             DB::commit();
 
@@ -176,37 +269,52 @@ class TenantController extends Controller
                 'request' => $request->except(['password']),
             ]);
 
-            return back()->withInput()->with('error', 'Failed to add team member: '.$e->getMessage());
+            $errMsg = config('app.debug')
+                ? 'Failed to add team member: '.$e->getMessage()
+                : 'Failed to add team member. Please try again.';
+
+            return back()->withInput()->with('error', $errMsg);
         }
     }
 
-    public function removeMember($userId)
+    public function removeMember(User $user)
     {
         $tenant = TenantManager::getTenant();
         if (! $tenant) {
             abort(403, 'Unauthorized: No active tenant context.');
         }
+
+        Gate::authorize('manageTeam', $tenant);
+
+        if ((int) $user->tenant_id !== (int) $tenant->id) {
+            abort(403, 'Unauthorized: User does not belong to your organization.');
+        }
+
         $currentUser = auth()->user();
 
-        if ($userId == $currentUser->id) {
+        if ((int) $user->id === (int) $currentUser->id) {
             return back()->with('error', 'You cannot remove your own active account.');
         }
 
         DB::beginTransaction();
         try {
-            $targetUser = User::where('tenant_id', $tenant->id)->findOrFail($userId);
-            $targetUser->delete();
+            $tenant->users()->detach($user->id);
+            $user->delete();
 
             DB::commit();
 
             return back()->with('success', "✓ User removed from {$tenant->name}.");
         } catch (\Throwable $e) {
             DB::rollBack();
-            Log::error("Failed to remove team member #{$userId}: ".$e->getMessage(), [
+            Log::error("Failed to remove team member #{$user->id}: ".$e->getMessage(), [
                 'exception' => $e,
             ]);
 
-            return back()->with('error', 'Failed to remove team member: '.$e->getMessage());
+            $errMsg = config('app.debug')
+                ? 'Failed to remove team member: '.$e->getMessage()
+                : 'Failed to remove team member. Please try again.';
+
+            return back()->with('error', $errMsg);
         }
     }
 }
