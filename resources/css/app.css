@@ -55,6 +55,20 @@
     -webkit-overflow-scrolling: touch;
 }
 
+/* Desktop viewport-locked shell so only main & sidebar scroll independently */
+@media (min-width: 1024px) {
+    .desktop-shell {
+        height: 100vh;
+        height: 100dvh;
+        overflow: hidden;
+    }
+}
+
+.app-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: #cbd5e1 transparent;
+}
+
 /* Scrollbar polish */
 ::-webkit-scrollbar {
     width: 6px;

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="h-full bg-[#F5F6F8]">
+<html lang="en" class="h-full bg-[#F5F6F8] lg:overflow-hidden">
 
 <head>
     <meta charset="utf-8">
@@ -30,7 +30,7 @@
 </head>
 
 <body
-    class="min-h-full bg-[#F5F6F8] flex overflow-x-hidden font-sans antialiased text-neutral-900 selection:bg-[#D7FF53] selection:text-[#091315]"
+    class="min-h-full desktop-shell bg-[#F5F6F8] flex overflow-x-clip font-sans antialiased text-neutral-900 selection:bg-[#D7FF53] selection:text-[#091315]"
     x-data="globalApp()">
 
     <div id="vertix-top-progress" aria-hidden="true"></div>
@@ -96,9 +96,9 @@
 
     <!-- Desktop Sidebar Navigation (Large Screens, Laptops, Desktops) -->
     <aside :class="isSidebarCollapsed ? 'w-20' : 'w-64'"
-        class="hidden lg:flex bg-white text-neutral-700 flex-col shrink-0 min-h-screen border-r border-neutral-200/80 transition-all duration-300 ease-in-out select-none relative z-40">
+        class="hidden lg:flex bg-white text-neutral-700 flex-col shrink-0 h-full min-h-0 border-r border-neutral-200/80 transition-all duration-300 ease-in-out select-none relative z-40">
         <!-- Brand Header (ERPSaaS Black Squircle + Lime Bolt + Collapse Toggle) -->
-        <div class="h-20 flex items-center px-4 gap-3 bg-white border-b border-neutral-100/80 justify-between">
+        <div class="shrink-0 h-20 flex items-center px-4 gap-3 bg-white border-b border-neutral-100/80 justify-between">
             <a href="{{ route('dashboard') }}" wire:navigate class="flex items-center gap-3 overflow-hidden min-w-0 group">
                 <div
                     class="w-9 h-9 rounded-2xl bg-[#091315] flex items-center justify-center text-[#D7FF53] shrink-0 shadow-xs group-hover:scale-105 transition-transform border border-neutral-800">
@@ -125,7 +125,7 @@
         </div>
 
         <!-- Navigation Links -->
-        <div class="flex-1 py-4 px-3 space-y-1.5 overflow-y-auto overflow-x-hidden">
+        <div class="flex-1 min-h-0 py-4 px-3 space-y-1.5 overflow-y-auto overflow-x-hidden overscroll-contain touch-scroll app-scroll">
             @foreach ($navItems as $item)
                 @php
                     $baseRoute = str_replace('.index', '', $item['route']);
@@ -205,7 +205,7 @@
         </div>
 
         <!-- Footer Subtle Status -->
-        <div class="p-3 border-t border-neutral-100 bg-white">
+        <div class="shrink-0 p-3 border-t border-neutral-100 bg-white">
             <div class="flex items-center gap-2.5" :class="isSidebarCollapsed ? 'justify-center' : 'px-2'">
                 <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0"></span>
                 <div x-show="!isSidebarCollapsed" x-transition.opacity class="min-w-0 truncate">
@@ -236,10 +236,10 @@
                 x-transition:leave="transition ease-in-out duration-300 transform"
                 x-transition:leave-start="translate-x-0"
                 x-transition:leave-end="-translate-x-full"
-                class="relative mr-14 flex w-full max-w-xs flex-1 flex-col bg-white pt-4 pb-4 shadow-2xl">
+                class="relative mr-14 flex w-full max-w-xs flex-1 flex-col h-full max-h-full overflow-hidden bg-white pt-4 pb-4 shadow-2xl">
 
                 <!-- Close Button -->
-                <div class="absolute top-4 right-4">
+                <div class="absolute top-4 right-4 z-10">
                     <button type="button" @click="isMobileMenuOpen = false"
                         class="w-8 h-8 rounded-full bg-neutral-100 hover:bg-neutral-200 text-neutral-600 flex items-center justify-center cursor-pointer transition-colors"
                         aria-label="Close menu">
@@ -250,7 +250,7 @@
                 </div>
 
                 <!-- Brand Header -->
-                <div class="flex items-center gap-3 px-5 pb-4 border-b border-neutral-100">
+                <div class="shrink-0 flex items-center gap-3 px-5 pb-4 border-b border-neutral-100">
                     <div class="w-10 h-10 rounded-2xl bg-[#091315] flex items-center justify-center text-[#D7FF53] shrink-0 border border-neutral-800 shadow-xs">
                         <svg class="w-5 h-5 fill-current" viewBox="0 0 24 24">
                             <path d="M13 2L4 14h6v8l9-12h-6z" />
@@ -263,7 +263,7 @@
                 </div>
 
                 <!-- Navigation Links -->
-                <div class="flex-1 overflow-y-auto px-4 py-4 space-y-1.5 touch-scroll">
+                <div class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4 space-y-1.5 touch-scroll app-scroll">
                     @foreach ($navItems as $item)
                         @php
                             $baseRoute = str_replace('.index', '', $item['route']);
@@ -300,7 +300,7 @@
                 </div>
 
                 <!-- Footer: User Info & Logout -->
-                <div class="p-4 border-t border-neutral-100 bg-neutral-50/50 space-y-3">
+                <div class="shrink-0 p-4 border-t border-neutral-100 bg-neutral-50/50 space-y-3">
                     <div class="flex items-center gap-3">
                         <div class="w-8 h-8 rounded-full bg-[#091315] text-[#D7FF53] flex items-center justify-center font-bold text-xs shrink-0">
                             {{ $currentUser?->initials ?? 'ER' }}
@@ -323,10 +323,10 @@
     </div>
 
     <!-- Main Content Area -->
-    <div class="flex-1 flex flex-col min-w-0 bg-[#F5F6F8] min-h-screen overflow-x-hidden">
+    <div class="flex-1 flex flex-col min-w-0 min-h-0 bg-[#F5F6F8] min-h-screen lg:min-h-0 lg:h-full overflow-x-clip">
         <!-- Top Navbar -->
         <header
-            class="h-16 bg-white/90 backdrop-blur-md border-b border-neutral-200/80 px-3 sm:px-6 flex items-center justify-between sticky top-0 z-30 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
+            class="shrink-0 h-16 bg-white/95 backdrop-blur-md border-b border-neutral-200/80 px-3 sm:px-6 flex items-center justify-between sticky top-0 z-40 shadow-[0_1px_3px_rgba(0,0,0,0.02)]">
             <!-- Left: Mobile Hamburger & Breadcrumbs -->
             <div class="flex items-center gap-2 sm:gap-3 min-w-0">
                 <button type="button" @click="isMobileMenuOpen = true"
@@ -474,7 +474,7 @@
                             </button>
                         </div>
 
-                        <div class="space-y-2 max-h-80 overflow-y-auto touch-scroll">
+                        <div class="space-y-2 max-h-80 overflow-y-auto overscroll-contain touch-scroll app-scroll">
                             <template x-for="notif in items" :key="notif.id">
                                 <div class="p-3 rounded-2xl bg-[#F5F6F8] hover:bg-neutral-100/80 border border-neutral-200/60 transition-colors space-y-1.5">
                                     <div class="flex items-start justify-between gap-2">
@@ -596,7 +596,7 @@
         </header>
 
         <!-- Main Page View -->
-        <main class="flex-1 overflow-y-auto overflow-x-hidden p-3.5 sm:p-5 md:p-6 lg:p-8 pb-24 lg:pb-8 touch-scroll">
+        <main class="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain p-3.5 sm:p-5 md:p-6 lg:p-8 pb-24 lg:pb-8 touch-scroll app-scroll">
             <div class="max-w-7xl mx-auto space-y-4 sm:space-y-6">
                 @hasSection('breadcrumbs')
                     <div>@yield('breadcrumbs')</div>
